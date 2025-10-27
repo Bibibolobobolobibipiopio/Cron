@@ -3,14 +3,8 @@
 #include<stdio.h>   
 #include<stdlib.h>
 
-void list(void);
-void create(void);
-void combine(void);
-void delete(void);
-void times_exitcodes(void);
-void print_stdout(void);
-void print_stderr(void);
-void terminate(void);
+#include "request.h"
+
 
 void list(void){
 	printf("LIST\n");
@@ -24,8 +18,8 @@ void combine(void){
 	printf("COMBINE\n");
 }
 
-void delete(void){
-	printf("DELETE\n");
+void remove_task(void){
+	printf("REMOVE_TASK\n");
 }
 
 void times_exitcodes(void){
@@ -57,7 +51,7 @@ void execute(uint16_t opcode){
 				combine();
 				break;
 			case 0x524d://('RM') : REMOVE -- supprimer une tâche
-				delete();
+				remove_task();
 				break;
 			case 0x5458://('TX') : TIMES_EXITCODES -- lister l'heure d'exécution et la valeur de retour de toutes les exécutions précédentes d'une tâche
 				times_exitcodes();
