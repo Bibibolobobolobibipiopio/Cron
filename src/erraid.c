@@ -9,7 +9,7 @@
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id, uint64_t *minutes, uint32_t *hours, uint8_t *daysofweek){
-	char path[100];
+	char path[100]; //pour sotcker le chemin du fichier
 	int fd; //descripteur pour le fichier timing
 	uint64_t min;
 	uint32_t hrs;
@@ -41,6 +41,30 @@ int read_timing(uint64_t task_id, uint64_t *minutes, uint32_t *hours, uint8_t *d
 	//conversion big-endian en little-endian
 	*minutes = be64toh(min);
 	*hours = be32toh(hrs);
+
+	return 0;
+}
+
+//fonction pour lire les fichiers times-exitcodes
+int read_times_exitcodes(uint64_t task_id){
+	char path[100];
+	int fd; //descripteur pour le fichier times-exitcodes
+	uint32_t nb_runs; //nombre d'exécutions en big-endian
+	sprintf(path, "tasks/%lu/times_exitcodes",task_id);
+
+	fd = open(path,O_RDONLY);
+	if(fd<0){
+		printf("tâche jamais exécutée\n");
+		return -1;
+	}
+
+	//lecture nb d'exécutions
+	if(read(fd,&nb_runs,4)!=4){ //exeécution sur 4 octets
+		close(fd);
+		return -1;
+	}
+	int count = be32toh(nb_runs); //concersion
+	printf("nombre d'exécutions : %d",count);
 
 	return 0;
 }
