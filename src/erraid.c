@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <endian.h>
 #include <fcntl.h>
+#include <time.h>
+#include <string.h>
 
 #include <request.h>
 
@@ -49,8 +51,7 @@ int read_timing(uint64_t task_id, uint64_t *minutes, uint32_t *hours, uint8_t *d
 int read_times_exitcodes(uint64_t task_id){
 	char path[100];
 	int fd; //descripteur pour le fichier times-exitcodes
-	uint32_t nb_runs; //nombre d'exécutions en big-endian
-	sprintf(path, "tasks/%lu/times_exitcodes",task_id);
+	sprintf(path, "tasks/%lu/times-exitcodes",task_id);
 
 	fd = open(path,O_RDONLY);
 	if(fd<0){
@@ -58,13 +59,57 @@ int read_times_exitcodes(uint64_t task_id){
 		return -1;
 	}
 
-	//lecture nb d'exécutions
-	if(read(fd,&nb_runs,4)!=4){ //exeécution sur 4 octets
+	//récupérer taille fichier
+	struct stat st;
+	fstat(fd,&st);
+	off_t size=st.st_size;
+
+	printf("taille du fichier %lu\n",size);
+
+	//calculer le nombre d'exécutions (10 octets par exécutrion)
+	int count = size/10;
+	printf("nb d'exécutions détectées : %d\n",count);
+
+	if(count==0){
 		close(fd);
 		return -1;
 	}
-	int count = be32toh(nb_runs); //concersion
-	printf("nombre d'exécutions : %d",count);
+
+	//lecture chaque exécution
+	for(int i =0; i<count; i++){
+		int64_t time_bigendian; //lire le champ TIME
+		uint16_t exitcode_bigendian; //lire le champ EXITCODE
+
+		//lecture des octets correspondant à chaque champ
+		if(read(fd,&time_bigendian,8) != 8){
+			close(fd);
+			return -1;
+		}
+
+		if(read(fd,&exitcode_bigendian, 2) !=2){
+			close(fd);
+			return -1;
+		}
+
+		//conversions
+		int64_t time = be64toh(time_bigendian);
+		uint16_t exitcode = be16toh(exitcode_bigendian);
+
+		//conversion en date lisible
+        if(time>0){
+            char* date =ctime((time_t*)&time);
+            if(date){
+            	printf("date : %s", date);
+            }
+        }
+
+		if(exitcode == 0xFFFF){
+			printf("erreur\n");
+		}else{
+			printf("sortie\n");
+		}
+	}
+	close(fd);
 
 	return 0;
 }
@@ -135,19 +180,8 @@ void execute(uint16_t opcode){
 }
 
 int main(){
-	printf("----------------test read_timing----------------\n");
-    uint64_t min;
-    uint32_t hrs;
-    uint8_t days;
-    
-    if(read_timing(0, &min, &hrs, &days) ==0){
-        printf("task 0\n");
-        printf("minutes: %lx\n",min);
-        printf("heures: %x\n",hrs);
-        printf("jours: %x\n",days);
-    }
+	read_times_exitcodes(4);
 
-	//execute(0x4342);
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		sleep(1);
 	}
