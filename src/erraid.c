@@ -22,15 +22,15 @@ void combine(void){
 	printf("COMBINE\n");
 }
 
-void remove_task(void){
+void remove_task(uint64_t task_id){
 	printf("REMOVE_TASK\n");
 }
 
-void times_exitcodes(void){
+void times_exitcodes(uint64_t task_id){
 	printf("TIMES_EXITCODES\n");
 }
 
-void print_stdout(void){
+void print_stdout(uint64_t task_id){
 	printf("STDOUT\n");
 }
 
@@ -88,13 +88,13 @@ void execute(uint16_t opcode, uint64_t task_id){
 				combine();
 				break;
 			case 0x524d://('RM') : REMOVE -- supprimer une tâche
-				remove_task();
+				remove_task(task_id);
 				break;
 			case 0x5458://('TX') : TIMES_EXITCODES -- lister l'heure d'exécution et la valeur de retour de toutes les exécutions précédentes d'une tâche
-				times_exitcodes();
+				times_exitcodes(task_id);
 				break;
 			case 0x534f://('SO') : STDOUT -- afficher la sortie standard de la dernière exécution complète d'une tâche
-				print_stdout();
+				print_stdout(task_id);
 				break;
 			case 0x5345://('SE') : STDERR -- afficher la sortie erreur standard de la dernière exécution complète d'une tâche
 				print_stderr(task_id);
@@ -113,6 +113,16 @@ int main(){
 
 	execute(0x5345,1); //test de la fonction print_stderr -> Erreur : division par zéro
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
+		request_t req ; //une requête 
+		ssize_t n = read(STDIN_FILENO, &req, sizeof(request_t)); //on lit la requête envoyée par tadmor
+		if(n == sizeof(request_t)){
+			//on convertit en little-endian
+			uint16_t opcode = be16toh(req.opcode); 
+        	uint64_t task_id = be64toh(req.task_id);
+			execute(opcode, task_id);
+			execute(opcode,1); //test de la fonction print_stderr -> Erreur : division par zéro
+		}
+		
 		sleep(1);
 	}
 	return 0;
