@@ -11,11 +11,12 @@
 #include <request.h>
 
 //fonction pour lire le fichier timing
-int read_timing(uint64_t task_id, uint64_t *minutes, uint32_t *hours, uint8_t *daysofweek){
+int read_timing(uint64_t task_id){
 	char path[100]; //pour sotcker le chemin du fichier
 	int fd; //descripteur pour le fichier timing
 	uint64_t min;
 	uint32_t hrs;
+	uint16_t days;
 	
 	sprintf(path,"tasks/%lu/timing",task_id);//chemin
 	fd = open(path, O_RDONLY); 
@@ -34,7 +35,7 @@ int read_timing(uint64_t task_id, uint64_t *minutes, uint32_t *hours, uint8_t *d
 		return -1;
 	}
 	//lecture jours sur 1 octet
-	if(read(fd,daysofweek,1)!=1){
+	if(read(fd,&days,1)!=1){
 		close(fd);
 		return -1;
 	}
@@ -42,8 +43,8 @@ int read_timing(uint64_t task_id, uint64_t *minutes, uint32_t *hours, uint8_t *d
 	close(fd);
 
 	//conversion big-endian en little-endian
-	*minutes = be64toh(min);
-	*hours = be32toh(hrs);
+	int minutes = be64toh(min);
+	int hours = be32toh(hrs);
 
 	return 0;
 }
