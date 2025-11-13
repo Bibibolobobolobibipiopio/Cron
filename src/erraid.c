@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <time.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <request.h>
 
