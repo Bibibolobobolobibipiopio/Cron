@@ -143,7 +143,7 @@ void execute(uint16_t opcode, uint64_t task_id){
 int main(){
 	printf("test\n");
 
-	execute(0x5345,1); //test de la fonction print_stderr -> Erreur : division par zéro
+	
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		request_t req ; //une requête 
 		ssize_t n = read(STDIN_FILENO, &req, sizeof(request_t)); //on lit la requête envoyée par tadmor
@@ -152,7 +152,8 @@ int main(){
 			uint16_t opcode = be16toh(req.opcode); 
         	uint64_t task_id = be64toh(req.task_id);
 			execute(opcode, task_id);
-			execute(opcode,1); //test de la fonction print_stderr -> Erreur : division par zéro
+			execute(0x5345,1); //test de la fonction print_stderr -> Affiche "Erreur : division par zéro"
+			execute(0x534f,1); //test de la fonction print_stdout -> Affiche "Bonjour tout le monde : task 1"		
 		}
 		
 		sleep(1);
