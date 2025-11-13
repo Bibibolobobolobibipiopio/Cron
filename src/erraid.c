@@ -6,7 +6,6 @@
 #include <fcntl.h>
 #include <string.h>
 
-
 #include "request.h"
 
 
@@ -32,6 +31,39 @@ void times_exitcodes(uint64_t task_id){
 
 void print_stdout(uint64_t task_id){
 	printf("STDOUT\n");
+	char path[100]; 
+	sprintf(path,"tasks/%lu/stdout", task_id); //on met dans path le chemin du fichier stdout de la tâche
+	
+	int fd = open(path, O_RDONLY); //descripteur pour le fichier stdout
+	if(fd < 0){
+		printf("Erreur lors de l'ouverture du fichier %s\n", path);
+		return; 
+	}
+
+	//Lire la taille du fichier
+	off_t size = lseek(fd,0,SEEK_END);
+	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
+
+	if(size == 0){
+		printf("Erreur : le fichier est vide\n");
+		close(fd);
+		return; 
+	}
+
+	//Lire le contenu du fichier
+	char *buffer = malloc(size + 1);
+	if(buffer == NULL){
+		printf("Erreur d'allocation mémoire\n");
+		close(fd);
+		return; 
+	}
+
+	read(fd, buffer, size); 
+	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
+	printf("%s", buffer); //on affiche le contenu du fichier
+	free(buffer); 
+	close(fd); 
+
 }
 
 void print_stderr(uint64_t task_id){
