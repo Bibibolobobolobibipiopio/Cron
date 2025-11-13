@@ -75,7 +75,7 @@ void terminate(void){
 	printf("TERMINATE\n");
 }
 
-void execute(uint16_t opcode){
+void execute(uint16_t opcode, uint64_t task_id){
 	//on appelle la bonne fonction selon la requête de tadmor
 	switch(opcode){
 			case 0x4c53://('LS') : LIST -- lister toutes les tâches
@@ -97,7 +97,7 @@ void execute(uint16_t opcode){
 				print_stdout();
 				break;
 			case 0x5345://('SE') : STDERR -- afficher la sortie erreur standard de la dernière exécution complète d'une tâche
-				print_stderr(1);
+				print_stderr(task_id);
 				break;
 			case 0x4b49://('TM') : TERMINATE -- terminer le démon
 				terminate();
@@ -111,7 +111,7 @@ void execute(uint16_t opcode){
 int main(){
 	printf("test\n");
 
-	execute(0x5345); //test de la fonction print_stderr -> Erreur : division par zéro
+	execute(0x5345,1); //test de la fonction print_stderr -> Erreur : division par zéro
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		sleep(1);
 	}
