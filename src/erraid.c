@@ -2,6 +2,9 @@
 #include<unistd.h>
 #include<stdio.h>   
 #include<stdlib.h>
+#include <endian.h>
+#include <fcntl.h>
+#include <string.h>
 
 #include "request.h"
 
@@ -26,8 +29,41 @@ void times_exitcodes(void){
 	printf("TIMES_EXITCODES\n");
 }
 
-void print_stdout(void){
+void print_stdout(uint64_t task_id){
 	printf("STDOUT\n");
+	char path[100]; 
+	sprintf(path,"tasks/%lu/stdout", task_id); //on met dans path le chemin du fichier stdout de la tâche
+	
+	int fd = open(path, O_RDONLY); //descripteur pour le fichier stdout
+	if(fd < 0){
+		printf("Erreur lors de l'ouverture du fichier %s\n", path);
+		return; 
+	}
+
+	//Lire la taille du fichier
+	off_t size = lseek(fd,0,SEEK_END);
+	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
+
+	if(size == 0){
+		printf("Erreur : le fichier est vide\n");
+		close(fd);
+		return; 
+	}
+
+	//Lire le contenu du fichier
+	char *buffer = malloc(size + 1);
+	if(buffer == NULL){
+		printf("Erreur d'allocation mémoire\n");
+		close(fd);
+		return; 
+	}
+
+	read(fd, buffer, size); 
+	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
+	printf("%s", buffer); //on affiche le contenu du fichier
+	free(buffer); 
+	close(fd); 
+
 }
 
 void print_stderr(void){
@@ -57,7 +93,7 @@ void execute(uint16_t opcode){
 				times_exitcodes();
 				break;
 			case 0x534f://('SO') : STDOUT -- afficher la sortie standard de la dernière exécution complète d'une tâche
-				print_stdout();
+				print_stdout(1);
 				break;
 			case 0x5345://('SE') : STDERR -- afficher la sortie erreur standard de la dernière exécution complète d'une tâche
 				print_stderr();
@@ -74,7 +110,7 @@ void execute(uint16_t opcode){
 int main(){
 	printf("test\n");
 
-	execute(0x4342);
+	execute(0x534f);//test de la fonction print_stdout -> "Bonjour tout le monde : task 1"
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		sleep(1);
 	}
