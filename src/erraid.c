@@ -2,6 +2,10 @@
 #include<unistd.h>
 #include<stdio.h>   
 #include<stdlib.h>
+#include <endian.h>
+#include <fcntl.h>
+#include <string.h>
+
 
 #include "request.h"
 
@@ -30,8 +34,41 @@ void print_stdout(void){
 	printf("STDOUT\n");
 }
 
-void print_stderr(void){
+void print_stderr(uint64_t task_id){
 	printf("STDERR\n");
+	char path[100]; 
+	sprintf(path,"tasks/%lu/stderr", task_id); //on met dans path le chemin du fichier stdout de la tâche
+	
+	int fd = open(path, O_RDONLY); //descripteur pour le fichier stderr
+	if(fd < 0){
+		printf("Erreur lors de l'ouverture du fichier %s\n", path);
+		return; 
+	}
+
+	//Lire la taille du fichier
+	off_t size = lseek(fd,0,SEEK_END);
+	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
+
+	if(size == 0){
+		printf("Erreur : le fichier est vide\n");
+		close(fd);
+		return; 
+	}
+
+	//Lire le contenu du fichier
+	char *buffer = malloc(size + 1);
+	if(buffer == NULL){
+		printf("Erreur d'allocation mémoire\n");
+		close(fd);
+		return; 
+	}
+
+	read(fd, buffer, size); 
+	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
+	printf("%s", buffer); //on affiche le contenu du fichier
+	free(buffer); 
+	close(fd);
+
 }
 
 void terminate(void){
@@ -60,7 +97,7 @@ void execute(uint16_t opcode){
 				print_stdout();
 				break;
 			case 0x5345://('SE') : STDERR -- afficher la sortie erreur standard de la dernière exécution complète d'une tâche
-				print_stderr();
+				print_stderr(1);
 				break;
 			case 0x4b49://('TM') : TERMINATE -- terminer le démon
 				terminate();
@@ -74,7 +111,7 @@ void execute(uint16_t opcode){
 int main(){
 	printf("test\n");
 
-	execute(0x4342);
+	execute(0x5345); //test de la fonction print_stderr -> Erreur : division par zéro
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		sleep(1);
 	}
