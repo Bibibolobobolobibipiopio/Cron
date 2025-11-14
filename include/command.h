@@ -11,7 +11,7 @@ struct command {
     
      //Pour commande simple : 
     int argc ; 
-    char ** argv ;
+    char ** argv ; //tableau des arguments
     
     //Pour séquence de commandes : 
     int nb_commands ;
