@@ -1,0 +1,58 @@
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <arpa/inet.h> 
+#include <stdbool.h>
+
+#include "util.h"  
+
+typedef struct{}timing;
+
+//fonction pour lire le fichier timing
+//pratiquement la mm que celle de Luane mais avec la struct timing
+int load_timing(const char *path, timing *t){
+	char path[100]; //pour sotcker le chemin du fichier
+	int fd; //descripteur pour le fichier timing
+	uint64_t min;
+	uint32_t hrs;
+	uint16_t days;
+	
+	sprintf(path,"tasks/%lu/timing",task_id);//chemin
+	fd = open(path, O_RDONLY); 
+	if(fd<0){
+		return -1;
+	}
+
+	//lecture minutes sur 8 octets
+	if(read(fd,&min,8) != 8){
+		close(fd);
+		return -1;
+	}
+	//lecture heures sur 4 octets
+	if(read(fd,&hrs,4) != 4){
+		close(fd);
+		return -1;
+	}
+	//lecture jours sur 1 octet
+	if(read(fd,&days,1)!=1){
+		close(fd);
+		return -1;
+	}
+
+	close(fd);
+
+	//conversion big-endian en little-endian
+	//int minutes = be64toh(min);
+	//int hours = be32toh(hrs);
+    //on pourra adapter selon la structure
+    t-> minutes =  be64toh(min)
+	t-> hours =be32toh(hrs)
+	t-> dayssofweek =be32toh(days)
+    // du coup on lit et on stocke dans t
+	return 0;
+}
