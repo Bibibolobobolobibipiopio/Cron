@@ -12,10 +12,11 @@
 #include "util.h"  
 
 typedef struct{}timing;
-
+typedef struct{}command;
+// se rappeler de free l'espace à la fin
 //fonction pour lire le fichier timing
 //pratiquement la mm que celle de Luane mais avec la struct timing
-int load_timing(const char *path, timing *t){
+int load_timing(const char *path, timing &t){
 	char path[100]; //pour sotcker le chemin du fichier
 	int fd; //descripteur pour le fichier timing
 	uint64_t min;
@@ -54,5 +55,58 @@ int load_timing(const char *path, timing *t){
 	t-> hours =be32toh(hrs)
 	t-> dayssofweek =be32toh(days)
     // du coup on lit et on stocke dans t
+	return 0;
+}
+
+int load_command(const char path, command &cmd){
+	// ici on s'occupe de charger les infos relatives à la commandes:
+
+	char path[256];
+	int fd;
+	//-Le type (SI ou autre)
+	sprintf(path,"%s/type",dir);
+	fd=open(path,O_RDONLY);
+
+	uint16_t type;
+	if(read(fd,&type,2)!=2){
+		close(fd);
+		return -1;
+	}
+
+	close(fd);
+
+	cmd->type=be16toh(type);
+
+	//on copie l'intégralité de argv sur un buffer
+	sprintf(path,"%s/argv",dir);
+	fd=open(path,O_RDONLY);
+	if(fd<0) return -1;
+	
+	char bufffer[4096];
+	ssize_t n=read(fd,buffer,sizeof(buffer)-1);
+	close(fd);
+
+	if(n<=0) return -1;
+
+	buffer[n]='\0';
+	//on compte le nombre d'args sachant qu'ils sont sep par un retour à la ligne
+	uint16_t argc=1;
+	for(int i=0;i<n;i++){
+		if(buffer[i]=='\n'){
+			argc++;
+		}
+	}
+
+	//On fait un tab en conséquence
+	cmd-> argv=malloc(argc*sizeof(char*));
+
+	//On copie les infos
+	uint16_t idx=0;
+	char *token=strtok(buffer, "\n");
+	while(token){
+		cmd->argv[idx++]=strdup(token);
+		token=strtok(NULL,"\n");
+	}
+
 	return 0;
 }
