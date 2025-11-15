@@ -13,6 +13,7 @@
 
 typedef struct{}timing;
 typedef struct{}command;
+typedef struct{}task;
 // se rappeler de free l'espace à la fin
 //fonction pour lire le fichier timing
 //pratiquement la mm que celle de Luane mais avec la struct timing
@@ -108,5 +109,23 @@ int load_command(const char path, command &cmd){
 		token=strtok(NULL,"\n");
 	}
 
+	return 0;
+}
+
+int load_task(uint64_t id, task *task){
+	char path[256];
+
+	task->id=id;
+
+	sprintf(path, "tasks/%lu/timing",id);
+	if(load_timing(path, &task->timing)<0) return -1;
+
+	sprintf(path, "tasks/%lu/cmd",id);
+	if(load_command(path, &task->cmd)<0) return -1;
+
+	sprintf(path, "tasks/%lu/times-exitcodes",id);
+	task->times_exitcodes_path= strdup(path);
+	// ici on charge la tache , on s'assure qu'il ya pas d'anomalie et 
+	// on charge les donnnées en utilisant task
 	return 0;
 }
