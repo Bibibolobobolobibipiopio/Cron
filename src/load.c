@@ -52,9 +52,9 @@ int load_timing(const char *path, timing &t){
 	//int minutes = be64toh(min);
 	//int hours = be32toh(hrs);
     //on pourra adapter selon la structure
-    t-> minutes =  be64toh(min)
-	t-> hours =be32toh(hrs)
-	t-> dayssofweek =be32toh(days)
+    t-> minutes =  be64toh(min);
+	t-> hours =be32toh(hrs);
+	t-> dayssofweek =be32toh(days);
     // du coup on lit et on stocke dans t
 	return 0;
 }
