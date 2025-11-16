@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 #define SIMPLE_CMD 0x5349 // 'SI'
-#define SEQUENCE_CMD 0x5351  // 'SE'
+#define SEQUENCE_CMD 0x5351  // 'SQ'
 
 //structure représentant une commande simple ou une séquence de commandes
 struct command {
@@ -11,11 +11,11 @@ struct command {
     
      //Pour commande simple : 
     int argc ; 
-    char ** argv ; //tableau des arguments
+    char **argv ; //tableau des arguments
     
     //Pour séquence de commandes : 
     int nb_commands ;
-    struct command * commands ; //tableau de sous-commandes
+    struct command *commands ; //tableau de sous-commandes
 };
 
 #endif

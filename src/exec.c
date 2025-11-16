@@ -10,9 +10,10 @@
 #include <errno.h>
 
 //#include "exec.h"
-//#include "task.h"
+#include "task.h"
+#include "command.h"
 
-//Fonction pour écrire les logs après chaque exécution de tâche
+//Fonction pour écrire les logs après chaque exécution de tâche (log = temps + code de sortie)
 static void run_log (uint64_t task_id, uint16_t exitcode){ 
     char path[100]; 
     sprintf(path, "tasks/%lu/times-exitcodes", task_id);
@@ -31,14 +32,131 @@ static void run_log (uint64_t task_id, uint16_t exitcode){
     uint16_t exitcode_be = htobe16(exitcode);
 
     //Écriture dans le fichier
-    write(fd, &time_be, sizeof(time_be));
-    write(fd, &exitcode_be, sizeof(exitcode_be));
+    write(fd, &time_be, sizeof(time_be)); // le temps 
+    write(fd, &exitcode_be, sizeof(exitcode_be)); // le code de sortie
 
     close(fd); 
 }
 
+//Fonction pour exécuter une commande simple
+static uint16_t execute_simple_command(struct command *cmd, int fd_out, int fd_err){
+    pid_t pid = fork(); //on crée un processus fils
+    
+    if(pid < 0){
+        perror("Erreur lors du fork"); 
+        return 0xFFFF ; // code d'erreur
+    }
+    
+    //Processus fils
+    if(pid == 0){
+        //On redirige la sortie standard et la sortie d'erreur
+        int fd = dup2(fd_out, STDOUT_FILENO);
+        if(fd < 0){
+            perror("Erreur lors de la redirection de la sortie standard");
+            _exit(255); 
+        }
+        int fd2 = dup2(fd_err, STDERR_FILENO);
+        if(fd2 < 0){
+            perror("Erreur lors de la redirection de la sortie d'erreur");
+            _exit(255);
+        }
+        //On exécute la commande
+        execvp(cmd->argv[0], cmd->argv);
+
+        //Si execvp échoue
+        perror("Erreur lors de l'exécution de la commande");
+        _exit(255);
+    }
+
+    //Processus père
+    int status;
+    waitpid(pid, &status, 0); //on attend la fin du processus fils
+    
+    if(WIFEXITED(status)){
+        return (uint16_t)WEXITSTATUS(status); //on retourne le code de sortie
+    } 
+
+    return 0xFFFF ; 
+}
+
+//Fonction pour exécuter une commande (simple ou séquence)
+static uint16_t execute_command(struct command *cmd, int fd_out, int fd_err){
+    //Commande simple
+    if(cmd->type == SIMPLE_CMD){
+        return execute_simple_command(cmd, fd_out, fd_err);
+    }
+
+    //Séquence de commandes
+    if(cmd->type == SEQUENCE_CMD){
+        uint16_t exitcode = 0; 
+        for(int i=0 ; i<cmd->nb_commands ; i++){ //on exécute par tour chaque sous-commande
+            struct command *command = &cmd->commands[i];
+            exitcode = execute_command(command, fd_out, fd_err);
+            if(exitcode == 0xFFFF){ 
+                return 0xFFFF ; //on arrête la séquence si une commande échoue
+            }
+        }
+        return exitcode; //exitcode de la dernière sous-commande
+    }
+
+    return 0xFFFF ; 
+}
+
+
+
 int main(){
+
+    //Test pour run_log
     run_log(12,2); 
     printf("Écriture du log terminée.\n");
+
+    //Test pour execute_simple_command
+    struct command cmd;
+    cmd.type = SIMPLE_CMD;
+    cmd.argc = 2;
+    char *args[] = {"echo", "hello", NULL};
+    cmd.argv = args;
+    
+    int fd_out = open("test_stdout.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd_err = open("test_stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    uint16_t exitcode = execute_simple_command(&cmd,  fd_out , fd_err);
+    printf("EXITCODE = %u\n", exitcode);
+
+    close(fd_out);
+    close(fd_err);
+
+    //Test pour execute_command avec une séquence de commandes
+    struct command c1 ;  //une commande simple
+    c1.type = SIMPLE_CMD ; 
+    c1.argc = 2 ;
+    char *args1[] = {"echo", "Commande 1", NULL}; 
+    c1.argv = args1 ; 
+
+    struct command c2 ; //une commande simple
+    c2.type = SIMPLE_CMD ;
+    c2.argc = 2 ;
+    char *args2[] = {"echo", "Commande 2", NULL};
+    c2.argv = args2 ;
+
+    struct command c3 ; //une commande simple 
+    c3.type = SIMPLE_CMD ;
+    c3.argc = 2 ;
+    char *args3[] = {"echo", "Commande 3", NULL} ;
+    c3.argv = args3 ;
+
+    struct command sequence ; // une séquence de commandes
+    sequence.type = SEQUENCE_CMD ;
+    sequence.nb_commands = 3 ;
+    struct command commands[] = {c1, c2, c3} ;
+    sequence.commands = commands ;
+
+    fd_out = open("test_sequence_stdout.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    fd_err = open("test_sequence_stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    uint16_t seq_exitcode = execute_command(&sequence, fd_out, fd_err);
+    printf("EXITCODE de la séquence = %u\n", seq_exitcode);
+
+    close(fd_out);
+    close(fd_err);
+
     return 0;
 }

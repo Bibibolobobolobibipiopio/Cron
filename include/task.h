@@ -7,7 +7,7 @@
 //structure représentant une tâche
 struct task {
     uint64_t id ; 
-    struct timing t ; 
+    //struct timing t ; 
     struct command cmd ; //commande simple ou séquence de commandes
 }; 
 
