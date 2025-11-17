@@ -6,25 +6,46 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <arpa/inet.h> 
+#include <arpa/inet.h>
 #include <stdbool.h>
+#include <fcntl.h>      
+#include "../include/util.h"
 
-#include "util.h"  
 
-typedef struct{}timing;
-typedef struct{}command;
-typedef struct{}task;
+typedef enum{
+	CMD_SI,
+	CMD_SQ
+}type;
+typedef struct {
+    uint64_t minutes;      
+    uint32_t hours;        
+    uint8_t daysofweek;
+} timing;
+
+typedef struct command {
+    type type;   
+    char **argv;
+    uint16_t argc;
+	struct command *sous_commandes;
+} command;
+
+typedef struct {
+    uint64_t id;
+    timing timing;               
+    command cmd;
+    char *times_exitcodes_path;
+} task;
+
 // se rappeler de free l'espace à la fin
 //fonction pour lire le fichier timing
 //pratiquement la mm que celle de Luane mais avec la struct timing
-int load_timing(const char *path, timing &t){
-	char path[100]; //pour sotcker le chemin du fichier
+int load_timing(const char *path, timing *t){
 	int fd; //descripteur pour le fichier timing
 	uint64_t min;
 	uint32_t hrs;
-	uint16_t days;
+	uint8_t days;
 	
-	sprintf(path,"tasks/%lu/timing",task_id);//chemin
+	//sprintf(path,"tasks/%lu/timing",task_id);//chemin
 	fd = open(path, O_RDONLY); 
 	if(fd<0){
 		return -1;
@@ -52,64 +73,111 @@ int load_timing(const char *path, timing &t){
 	//int minutes = be64toh(min);
 	//int hours = be32toh(hrs);
     //on pourra adapter selon la structure
-    t-> minutes =  be64toh(min)
-	t-> hours =be32toh(hrs)
-	t-> dayssofweek =be32toh(days)
+    t-> minutes =  be64toh(min);
+	t-> hours =be32toh(hrs);
+	t-> daysofweek =days;
     // du coup on lit et on stocke dans t
 	return 0;
 }
 
-int load_command(const char path, command &cmd){
-	// ici on s'occupe de charger les infos relatives à la commandes:
+int load_command(const char *dir, command *cmd)
+{
+    char path[256];
 
-	char path[256];
-	int fd;
-	//-Le type (SI ou autre)
-	sprintf(path,"%s/type",dir);
-	fd=open(path,O_RDONLY);
+    // Lire le type
+    sprintf(path, "%s/type", dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
 
-	uint16_t type;
-	if(read(fd,&type,2)!=2){
-		close(fd);
-		return -1;
-	}
+    char typebuf[16];
+    if (!fgets(typebuf, sizeof(typebuf), f)) {
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
 
-	close(fd);
+    typebuf[strcspn(typebuf, "\n")] = 0;
 
-	cmd->type=be16toh(type);
+    if (strcmp(typebuf, "SI") == 0) cmd->type = CMD_SI;
+    else if (strcmp(typebuf, "SQ") == 0) cmd->type = CMD_SQ;
+    else return -1;
 
-	//on copie l'intégralité de argv sur un buffer
-	sprintf(path,"%s/argv",dir);
-	fd=open(path,O_RDONLY);
-	if(fd<0) return -1;
-	
-	char bufffer[4096];
-	ssize_t n=read(fd,buffer,sizeof(buffer)-1);
-	close(fd);
+    if (cmd->type == CMD_SI) {
 
-	if(n<=0) return -1;
+        sprintf(path, "%s/argv", dir);
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) return -1;
 
-	buffer[n]='\0';
-	//on compte le nombre d'args sachant qu'ils sont sep par un retour à la ligne
-	uint16_t argc=1;
-	for(int i=0;i<n;i++){
-		if(buffer[i]=='\n'){
-			argc++;
-		}
-	}
+        char buffer[4096];
+        ssize_t n = read(fd, buffer, sizeof(buffer)-1);
+        close(fd);
+        if (n <= 0) return -1;
 
-	//On fait un tab en conséquence
-	cmd-> argv=malloc(argc*sizeof(char*));
+        buffer[n] = 0;
 
-	//On copie les infos
-	uint16_t idx=0;
-	char *token=strtok(buffer, "\n");
-	while(token){
-		cmd->argv[idx++]=strdup(token);
-		token=strtok(NULL,"\n");
-	}
+        // Compter les arguments
+        int argc = 1;
+        for (int i = 0; i < n; i++)
+            if (buffer[i] == '\n') argc++;
 
-	return 0;
+        cmd->argv = malloc(argc * sizeof(char *));
+        cmd->argc = argc;
+
+        int idx = 0;
+        char *tok = strtok(buffer, "\n");
+        while (tok) {
+            cmd->argv[idx++] = strdup(tok);
+            tok = strtok(NULL, "\n");
+        }
+
+        return 0;
+    }
+
+    else { 
+        DIR *d = opendir(dir);
+        if (!d) return -1;
+
+        struct dirent *ent;
+        int count = 0;
+
+        // compter les sous-commandes
+        while ((ent = readdir(d))) {
+            if (ent->d_type == DT_DIR &&
+                is_number(ent->d_name))
+            {
+                count++;
+            }
+        }
+        closedir(d);
+
+        cmd->argc = count;
+        cmd->argv = NULL;      // pas utilisé pour SQ
+        cmd->sous_commandes = malloc(sizeof(command) * count);
+
+        // charger chaque sous-dossier
+        d = opendir(dir);
+        int index = 0;
+
+        while ((ent = readdir(d))) {
+            if (ent->d_type == DT_DIR &&
+                is_number(ent->d_name))
+            {
+                char subpath[512];
+				snprintf(subpath, sizeof(subpath), "%s/%s", dir, ent->d_name);
+
+
+                if (load_command(subpath, &cmd->sous_commandes[index]) < 0) {
+                    closedir(d);
+                    return -1;
+                }
+
+                index++;
+            }
+        }
+
+        closedir(d);
+        return 0;
+    }
 }
 
 int load_task(uint64_t id, task *task){
@@ -129,3 +197,48 @@ int load_task(uint64_t id, task *task){
 	// on charge les donnnées en utilisant task
 	return 0;
 }
+//pour tester 
+void print_command(const command *cmd, int depth)
+{
+    // indentation
+    for (int i = 0; i < depth; i++)
+        printf("  ");
+
+    if (cmd->type == CMD_SI) {
+        printf("SI ");
+        for (int i = 0; i < cmd->argc; i++)
+            printf("[%s] ", cmd->argv[i]);
+        printf("\n");
+    }
+    else { // SQ
+        printf("SQ (%u subcommands)\n", cmd->argc);
+        for (int i = 0; i < cmd->argc; i++)
+            print_command(&cmd->sous_commandes[i], depth + 1);
+    }
+}
+void print_task(const task *t)
+{
+    printf("TASK %lu\n", t->id);
+
+    printf("  Timing:\n");
+    printf("    minutes: %lu\n", t->timing.minutes);
+    printf("    hours:   %u\n", t->timing.hours);
+    printf("    days:    %u\n", t->timing.daysofweek);
+
+    printf("  Command:\n");
+    print_command(&t->cmd, 1);
+
+    printf("  times-exitcodes path: %s\n", t->times_exitcodes_path);
+}
+int main(void)
+{
+    for (uint64_t id = 1; id <= 10; id++) {
+        task t;
+        if (load_task(id, &t) == 0) {
+            printf("===========\n");
+            print_task(&t);
+        }
+    }
+    return 0;
+}
+
