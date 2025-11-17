@@ -9,7 +9,7 @@
 #include <string.h>
 #include <errno.h>
 
-//#include "exec.h"
+#include "exec.h"
 #include "task.h"
 #include "command.h"
 
@@ -102,6 +102,33 @@ static uint16_t execute_command(struct command *cmd, int fd_out, int fd_err){
     return 0xFFFF ; 
 }
 
+//Fonction pour exécuter une tâche
+void run_task(struct task *t){
+    char path_out[100]; 
+    char path_err[100]; 
+    sprintf(path_out, "tasks/%lu/stdout", t->id); 
+    sprintf(path_err, "tasks/%lu/stderr", t->id); 
+
+    int fd_out = open(path_out, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if(fd_out < 0){
+        perror("Erreur lors de l'ouverture du fichier stdout"); 
+        return;
+    }
+
+    int fd_err = open(path_err, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if(fd_err < 0){
+        perror("Erreur lors de l'ouverture du fichier stderr"); 
+        return;
+    }
+
+    uint16_t exitcode = execute_command(&t->cmd, fd_out, fd_err);
+    run_log(t->id, exitcode); 
+    close(fd_out);
+    close(fd_err);
+
+    return; 
+}
+
 
 
 int main(){
@@ -144,7 +171,7 @@ int main(){
     char *args3[] = {"echo", "Commande 3", NULL} ;
     c3.argv = args3 ;
 
-    struct command sequence ; // une séquence de commandes
+    struct command sequence ; //une séquence de commandes
     sequence.type = SEQUENCE_CMD ;
     sequence.nb_commands = 3 ;
     struct command commands[] = {c1, c2, c3} ;
@@ -157,6 +184,14 @@ int main(){
 
     close(fd_out);
     close(fd_err);
+
+    //Test pour run_task
+    struct task t ;
+    t.id = 99 ; 
+    t.cmd = sequence ; 
+
+    run_task(&t); 
+    printf("Exécution de la tâche terminée.\n"); 
 
     return 0;
 }
