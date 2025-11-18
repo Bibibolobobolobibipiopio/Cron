@@ -10,6 +10,7 @@
 #include "../include/util.h"
 #include <dirent.h>
 #include <errno.h>
+#include <util.h>
 
 /// @brief Type de commande : Commande Simple. (0x5349)
 #define TYPE_SI 0x5349
@@ -19,39 +20,11 @@
 /// @brief Nombre maximum de tâches que le système peut gérer. (1024)
 #define MAX_TASKS 1024
 
-/**
- * @brief Définit la périodicité d'exécution d'une tâche.
- */
-typedef struct {
-    uint64_t minutes; ///< Masque binaire des minutes (0-59) pour l'exécution.
-    uint32_t hours;   ///< Masque binaire des heures (0-23) pour l'exécution.
-    uint8_t daysofweek; ///< Masque binaire des jours de la semaine (bit 0=Dimanche).
-} timing;
 
-/**
- * @brief Représente une commande simple (#TYPE_SI) ou une séquence de commandes (#TYPE_SQ).
- */
-typedef struct command {
-    uint16_t type;///< Type de commande : TYPE_SI ou TYPE_SQ.
-    char **argv;///< Liste des arguments pour TYPE_SI, ou NULL pour TYPE_SQ.
-    uint32_t argc;///< Nombre d'arguments (TYPE_SI) ou de sous-commandes (TYPE_SQ).
-    struct command *sous_commandes; ///< Tableau des sous-commandes pour TYPE_SQ, ou NULL pour TYPE_SI.
-} command;
-
-/**
- * @brief Structure complète représentant une tâche planifiée.
- */
-typedef struct {
-    uint64_t id;///< Identifiant unique de la tâche.
-    timing timing;///< Périodicité d'exécution de la tâche.
-    command cmd;///< Commande à exécuter.
-    char *times_exitcodes_path; ///< Chemin vers le fichier d'enregistrement des exécutions passées.
-} task;
-
-/** @brief Tableau statique stockant toutes les tâches chargées. Limité par #MAX_TASKS. */
-static task tasks[MAX_TASKS];
+/** @brief Tableau stockant toutes les tâches chargées. Limité par #MAX_TASKS. */
+task_type tasks[MAX_TASKS];
 /** @brief Compteur du nombre de tâches actuellement chargées dans le tableau #tasks. */
-static size_t tasks_count=0;
+size_t tasks_count=0;
 
 
 /**
@@ -76,7 +49,7 @@ static int read_uint16_be(const char *path, uint16_t *out){
     return 0;
 }
 
-int load_timing(const char *path, timing *t) {
+int load_timing(const char *path, timing_type *t) {
     int fd = open(path, O_RDONLY);
     if(fd < 0) return -1;
     uint64_t min;
@@ -125,7 +98,7 @@ char *load_string(int fd, uint32_t *out_len) {
  * @param cmd Pointeur vers la structure command où stocker argv et argc.
  * @return int Retourne 0 en cas de succès, -1 en cas d'échec (lecture, allocation ou argc < 1).
  */
-int load_args(int fd, command *cmd) {
+int load_args(int fd, command_type *cmd) {
     uint32_t argc_be;
     if(read(fd, &argc_be, 4) != 4) return -1;
     cmd->argc = be32toh(argc_be);
@@ -148,7 +121,7 @@ int load_args(int fd, command *cmd) {
  * @param cmd Pointeur vers la structure command à remplir.
  * @return int Retourne 0 en cas de succès, -1 en cas d'échec.
  */
-int load_argv(const char *path, command *cmd){
+int load_argv(const char *path, command_type *cmd){
     int fd=open(path, O_RDONLY);
     if (fd<0)return -1;
 
@@ -166,7 +139,7 @@ int load_argv(const char *path, command *cmd){
  * @param cmd Pointeur vers la structure #command à remplir.
  * @return int Retourne 0 en cas de succès, -1 en cas d'erreur de lecture ou de format.
  */
-int load_command(const char *dirpath, command *cmd) {
+int load_command(const char *dirpath, command_type *cmd) {
     char path[512];
 
     snprintf(path,sizeof(path),"%s/type",dirpath);
@@ -198,7 +171,7 @@ int load_command(const char *dirpath, command *cmd) {
         }
 
         cmd->argc = count;
-        cmd->sous_commandes = calloc(count, sizeof(command));
+        cmd->sous_commandes = calloc(count, sizeof(command_type));
         rewinddir(d);
 
         size_t idx=0;
@@ -226,7 +199,7 @@ int load_command(const char *dirpath, command *cmd) {
  * dynamiquement de la mémoire pour le chemin des codes de sortie si spécifié.
  * * @param t Pointeur vers la tâche constante à copier et ajouter.
  */
-void add_task(const task *t){
+void add_task(const task_type *t){
     if (tasks_count >=MAX_TASKS){
         fprintf(stderr,"Erreur:tableau de tâches plein \n");
         return;
@@ -245,7 +218,7 @@ void add_task(const task *t){
  * @param task Pointeur vers la structure task à remplir.
  * @return int Retourne 0 en cas de succès, -1 en cas d'erreur lors du chargement des composants.
  */
-int load_task(uint64_t id, task *task) {
+int load_task(uint64_t id, task_type *task) {
     char path[256];
     task->id = id;
 
@@ -278,7 +251,7 @@ int load_all_tasks(void){
 
         uint64_t id = strtoull(ent->d_name, NULL, 10);
 
-        task t;
+        task_type t;
         if (load_task(id, &t) == 0) add_task(&t);
     }
 
@@ -309,7 +282,7 @@ void print_bytes(const char *buf, uint32_t len) {
  * * @param cmd Pointeur vers la structure command à afficher.
  * @param depth Le niveau d'indentation (profondeur) actuel pour l'affichage des sous-commandes.
  */
-void print_command(const command *cmd, int depth) {
+void print_command(const command_type *cmd, int depth) {
     for(int i = 0; i < depth; i++) printf("  ");
     if(cmd->type == TYPE_SI) {
         printf("SI ");
@@ -333,7 +306,7 @@ void print_command(const command *cmd, int depth) {
  * * Inclut l'ID, le timing et la commande associée (qui est imprimée récursivement).
  * * @param t Pointeur vers la structure task à afficher.
  */
-void print_task(const task *t) {
+void print_task(const task_type *t) {
     printf("TASK %lu\n", t->id);
     printf("  Timing:\n");
     printf("    minutes: %lu\n", t->timing.minutes);
@@ -342,25 +315,4 @@ void print_task(const task *t) {
     printf("  Command:\n");
     print_command(&t->cmd, 1);
     printf("  times-exitcodes path: %s\n", t->times_exitcodes_path);
-}
-
-/**
- * @brief Point d'entrée principal du programme.
- * * Tente de charger toutes les tâches depuis le système de fichiers, puis les affiche.
- * * @return int Retourne 0 en cas de succès, ou 1 en cas d'échec du chargement des tâches.
- */
-int main(void) {
-    if (load_all_tasks() < 0) {
-        printf("Erreur: impossible de charger les tâches.\n");
-        return 1;
-    }
-
-    printf("=== TÂCHES CHARGÉES : %zu ===\n", tasks_count);
-
-    for (size_t i = 0; i < tasks_count; i++) {
-        printf("\n===========\n");
-        print_task(&tasks[i]);
-    }
-
-    return 0;
 }

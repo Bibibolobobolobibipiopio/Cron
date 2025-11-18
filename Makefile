@@ -1,6 +1,6 @@
 CC = gcc
 CCFLAGS = -Wall
-SRC = src/erraid.c src/util.c
+SRC = src/erraid.c src/util.c src/load.c
 TARGET = erraid
 
 $(TARGET): src/erraid.c
