@@ -32,9 +32,9 @@ typedef struct {
  * @brief Représente une commande simple (#TYPE_SI) ou une séquence de commandes (#TYPE_SQ).
  */
 typedef struct command {
-    uint16_t type;               ///< Type de commande : TYPE_SI ou TYPE_SQ.
-    char **argv;              ///< Liste des arguments pour TYPE_SI, ou NULL pour TYPE_SQ.
-    uint32_t argc;            ///< Nombre d'arguments (TYPE_SI) ou de sous-commandes (TYPE_SQ).
+    uint16_t type;///< Type de commande : TYPE_SI ou TYPE_SQ.
+    char **argv;///< Liste des arguments pour TYPE_SI, ou NULL pour TYPE_SQ.
+    uint32_t argc;///< Nombre d'arguments (TYPE_SI) ou de sous-commandes (TYPE_SQ).
     struct command *sous_commandes; ///< Tableau des sous-commandes pour TYPE_SQ, ou NULL pour TYPE_SI.
 } command;
 
@@ -42,9 +42,9 @@ typedef struct command {
  * @brief Structure complète représentant une tâche planifiée.
  */
 typedef struct {
-    uint64_t id;              ///< Identifiant unique de la tâche.
-    timing timing;            ///< Périodicité d'exécution de la tâche.
-    command cmd;              ///< Commande à exécuter.
+    uint64_t id;///< Identifiant unique de la tâche.
+    timing timing;///< Périodicité d'exécution de la tâche.
+    command cmd;///< Commande à exécuter.
     char *times_exitcodes_path; ///< Chemin vers le fichier d'enregistrement des exécutions passées.
 } task;
 
