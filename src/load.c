@@ -8,8 +8,13 @@
 #include <stdbool.h>
 #include <endian.h>
 #include "../include/util.h"
+#include <dirent.h>
+#include <errno.h>
+
 #define TYPE_SI 0x5349
 #define TYPE_SQ 0x5351
+
+#define MAX_TASKS 1024
 
 typedef struct {
     uint64_t minutes;
@@ -18,7 +23,7 @@ typedef struct {
 } timing;
 
 typedef struct command {
-    uint16_t type;              // <-- IMPORTANT : plus de enum
+    uint16_t type;              
     char **argv;
     uint32_t argc;
     struct command *sous_commandes;
@@ -30,6 +35,24 @@ typedef struct {
     command cmd;
     char *times_exitcodes_path;
 } task;
+
+static task tasks[MAX_TASKS];
+static size_t tasks_count=0;
+
+static int read_uint16_be(const char *path, uint16_t *out){
+    int fd = open(path, O_RDONLY);
+    if(fd<0) return -1;
+
+    uint16_t tmp;
+    if(read(fd, &tmp,2)!=2){
+        close(fd);
+        return -1;
+    }
+    close(fd);
+
+    *out= be16toh(tmp);
+    return 0;
+}
 
 int load_timing(const char *path, timing *t) {
     int fd = open(path, O_RDONLY);
@@ -79,54 +102,114 @@ int load_args(int fd, command *cmd) {
     return 0;
 }
 
-int load_command(int fd, command *cmd) {
-    uint16_t type_be;
-    if (read(fd, &type_be, 2) != 2) return -1;
+int load_argv(const char *path, command *cmd){
+    int fd=open(path, O_RDONLY);
+    if (fd<0)return -1;
 
-    cmd->type = be16toh(type_be);
+    int ret=load_args(fd, cmd);
+    close(fd);
+    return ret;
+}
+
+int load_command(const char *dirpath, command *cmd) {
+    char path[512];
+
+    snprintf(path,sizeof(path),"%s/type",dirpath);
+    uint16_t type;
+
+    if (read_uint16_be(path, &type)<0) return -1;
+
+    cmd->type = type;
     cmd->argv = NULL;
     cmd->sous_commandes = NULL;
     cmd->argc = 0;
 
     if (cmd->type == TYPE_SI) {
         // Commande simple
-        return load_args(fd, cmd);
+        snprintf(path,sizeof(path),"%s/argv",dirpath);
+        return load_argv(path, cmd);
     }
 
     else if (cmd->type == TYPE_SQ) {
-        // Commande composée
-        uint32_t nb_cmd_be;
-        if (read(fd, &nb_cmd_be, 4) != 4) return -1;
+        DIR *d=opendir(dirpath);
+        if(!d) return -1;
+        struct dirent *ent;
+        size_t count=0;
 
-        uint32_t nb = be32toh(nb_cmd_be);
-        cmd->argc = nb;
-
-        cmd->sous_commandes = calloc(nb, sizeof(command));
-        if (!cmd->sous_commandes) return -1;
-
-        for (uint32_t i = 0; i < nb; i++) {
-            if (load_command(fd, &cmd->sous_commandes[i]) < 0)
-                return -1;
+        while ((ent = readdir(d)) != NULL) {
+        if (is_number(ent->d_name)) {
+            count++;
         }
+        }
+
+        cmd->argc = count;
+        cmd->sous_commandes = calloc(count, sizeof(command));
+        rewinddir(d);
+
+        size_t idx=0;
+
+        while ((ent = readdir(d)) != NULL) {
+        if (is_number(ent->d_name)) {
+            snprintf(path, sizeof(path), "%s/%s", dirpath, ent->d_name);
+            if (load_command(path, &cmd->sous_commandes[idx]) < 0) {
+                closedir(d);
+                return -1;
+            }
+            idx++;
+        }
+        }
+        closedir(d);
+
         return 0;
     }
     return -1;
 }
 
+void add_task(const task *t){
+    if (tasks_count >=MAX_TASKS){
+        fprintf(stderr,"Erreur:tableau de tâches plein \n");
+        return;
+    }
+    tasks[tasks_count]=*t;
+    if(t->times_exitcodes_path){
+        tasks[tasks_count].times_exitcodes_path=strdup((t->times_exitcodes_path));
+    }
+    tasks_count++;
+}
 
 int load_task(uint64_t id, task *task) {
     char path[256];
     task->id = id;
+
     snprintf(path, sizeof(path), "tasks/%lu/timing", id);
     if(load_timing(path, &task->timing) < 0) return -1;
+
     snprintf(path, sizeof(path), "tasks/%lu/cmd", id);
-    int fd = open(path, O_RDONLY);
-    if(fd < 0) return -1;
-    if(load_command(fd, &task->cmd) < 0) { close(fd); return -1; }
-    close(fd);
+    if(load_command(path, &task->cmd) < 0) { return -1; }
+
     snprintf(path, sizeof(path), "tasks/%lu/times-exitcodes", id);
     task->times_exitcodes_path = strdup(path);
-    if(!task->times_exitcodes_path) return -1;
+
+    return task->times_exitcodes_path ? 0 : -1;
+}
+
+int load_all_tasks(void){
+    DIR *d = opendir("tasks");
+    if (!d) return -1;
+
+    struct dirent *ent;
+
+    while ((ent = readdir(d)) != NULL) {
+        if (!is_number(ent->d_name)){continue;}
+
+        uint64_t id = strtoull(ent->d_name, NULL, 10);
+
+        task t;
+        if (load_task(id, &t) == 0) add_task(&t);
+    }
+
+
+    closedir(d);
     return 0;
 }
 
@@ -171,12 +254,17 @@ void print_task(const task *t) {
 }
 
 int main(void) {
-    for(uint64_t id = 0; id <= 10; id++) {
-        task t;
-        if(load_task(id, &t) == 0) {
-            printf("===========\n");
-            print_task(&t);
-        }
+    if (load_all_tasks() < 0) {
+        printf("Erreur: impossible de charger les tâches.\n");
+        return 1;
     }
+
+    printf("=== TÂCHES CHARGÉES : %zu ===\n", tasks_count);
+
+    for (size_t i = 0; i < tasks_count; i++) {
+        printf("\n===========\n");
+        print_task(&tasks[i]);
+    }
+
     return 0;
 }
