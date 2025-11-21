@@ -18,7 +18,7 @@ static void run_log (uint64_t task_id, uint16_t exitcode){
     char path[100]; 
     sprintf(path, "tasks/%lu/times-exitcodes", task_id);
 
-    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0666);
+    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
     if(fd < 0){
         perror("Erreur lors de l'ouverture du fichier"); 
         return;
@@ -54,11 +54,14 @@ static uint16_t execute_simple_command(struct command *cmd, int fd_out, int fd_e
         if(fd < 0){
             perror("Erreur lors de la redirection de la sortie standard");
             _exit(255); 
+            
+
         }
         int fd2 = dup2(fd_err, STDERR_FILENO);
         if(fd2 < 0){
             perror("Erreur lors de la redirection de la sortie d'erreur");
             _exit(255);
+            
         }
         //On exécute la commande
         execvp(cmd->argv[0], cmd->argv);
@@ -66,6 +69,7 @@ static uint16_t execute_simple_command(struct command *cmd, int fd_out, int fd_e
         //Si execvp échoue
         perror("Erreur lors de l'exécution de la commande");
         _exit(255);
+        
     }
 
     //Processus père
@@ -144,8 +148,8 @@ int main(){
     char *args[] = {"echo", "hello", NULL};
     cmd.argv = args;
     
-    int fd_out = open("test_stdout.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    int fd_err = open("test_stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int fd_out = open("test_stdout.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int fd_err = open("test_stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     uint16_t exitcode = execute_simple_command(&cmd,  fd_out , fd_err);
     printf("EXITCODE = %u\n", exitcode);
 
@@ -177,8 +181,8 @@ int main(){
     struct command commands[] = {c1, c2, c3} ;
     sequence.commands = commands ;
 
-    fd_out = open("test_sequence_stdout.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    fd_err = open("test_sequence_stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    fd_out = open("test_sequence_stdout.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    fd_err = open("test_sequence_stderr.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     uint16_t seq_exitcode = execute_command(&sequence, fd_out, fd_err);
     printf("EXITCODE de la séquence = %u\n", seq_exitcode);
 
