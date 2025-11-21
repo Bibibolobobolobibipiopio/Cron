@@ -10,6 +10,7 @@
 
 #include <request.h>
 #include <util.h>
+#include "exec.h"
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
@@ -255,6 +256,7 @@ int main(){
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
 
+	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
@@ -263,6 +265,7 @@ int main(){
 		for(size_t i=0; i<tasks_count; i++){
 			if(to_run_or_not_to_run(&tasks[i], current)){ //vérifie si la task doit s'exécuter
 				//si oui on l'exécute
+				run_task(&tasks[i]);
 			}
 		}
 
