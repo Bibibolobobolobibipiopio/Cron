@@ -1,10 +1,10 @@
 CC = gcc
 CCFLAGS = -Wall
-
+SRC = src/erraid.c src/util.c src/load.c
 TARGET = erraid
 
 $(TARGET): src/erraid.c
-	$(CC) $(CCFLAGS) -g -I include -o $(TARGET) src/erraid.c include/request.h
+	$(CC) $(CCFLAGS) -g -I include -o $(TARGET) $(SRC) include/request.h
 
-clean:
+distclean:
 	rm -f $(TARGET)

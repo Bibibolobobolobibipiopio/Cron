@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include <request.h>
+#include <util.h>
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
@@ -45,6 +46,8 @@ int read_timing(uint64_t task_id){
 	//conversion big-endian en little-endian
 	int minutes = be64toh(min);
 	int hours = be32toh(hrs);
+
+	printf("minutes : %u\n heures : %u\n jour : %u\n", minutes,hours,days);
 
 	return 0;
 }
@@ -248,21 +251,22 @@ void execute(uint16_t opcode, uint64_t task_id){
 }
 
 int main(){
-	read_times_exitcodes(4);
+	//chargement toutes les taches de l'arborescence
+	load_all_tasks(); //ça récupère tasks[] et nb_tasks
+	printf("tâches chargées : %zu\n", tasks_count);
 
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
-		request_t req ; //une requête 
-		ssize_t n = read(STDIN_FILENO, &req, sizeof(request_t)); //on lit la requête envoyée par tadmor
-		if(n == sizeof(request_t)){
-			//on convertit en little-endian
-			uint16_t opcode = be16toh(req.opcode); 
-        	uint64_t task_id = be64toh(req.task_id);
-			execute(opcode, task_id);
-			execute(0x5345,1); //test de la fonction print_stderr -> Affiche "Erreur : division par zéro"
-			execute(0x534f,1); //test de la fonction print_stdout -> Affiche "Bonjour tout le monde : task 1"		
+		time_t now = time(NULL);
+		struct tm *current = localtime(&now);
+
+		//pour chaque task chargée
+		for(size_t i=0; i<tasks_count; i++){
+			if(to_run_or_not_to_run(&tasks[i], current)){ //vérifie si la task doit s'exécuter
+				//si oui on l'exécute
+			}
 		}
-		
-		sleep(1);
+
+		sleep(60);
 	}
 	return 0;
 }
