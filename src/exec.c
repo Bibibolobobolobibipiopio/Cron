@@ -135,7 +135,7 @@ void run_task(struct task *t){
 
 
 
-int main(){
+/*int main(){
 
     //Test pour run_log
     run_log(12,2); 
@@ -198,4 +198,4 @@ int main(){
     printf("Exécution de la tâche terminée.\n"); 
 
     return 0;
-}
+}*/
