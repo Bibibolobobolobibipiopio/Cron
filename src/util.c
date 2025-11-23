@@ -2,6 +2,8 @@
 #include <ctype.h>
 #include <string.h>
 #include <util.h>
+#include <time.h>
+#include <unistd.h>
 
 bool is_number(const char *s){
     if(!s || *s=='\0') return false;
@@ -28,4 +30,16 @@ int to_run_or_not_to_run(const task_type *task, const struct tm *current_time){
     }
 
     return 1;
+}
+
+//fonction pour que le démon se relance à la minute suivante
+void cooldown(void){
+    time_t now = time(NULL);
+    struct tm *t = localtime(&now);
+
+    int next = 60-t->tm_sec; //les secondes nécessaires pour atteindre la prochaine minute
+
+    if(next>0){
+        sleep(next);
+    }
 }

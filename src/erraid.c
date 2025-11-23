@@ -8,9 +8,10 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include <request.h>
-#include <util.h>
-#include <task.h>
+#include "request.h"
+#include "util.h"
+#include "exec.h"
+#include "types.h"
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
@@ -251,44 +252,44 @@ void execute(uint16_t opcode, uint64_t task_id){
 		}
 }
 
-int main(){
-	task_type test_task;
-    
-    //tache fake a exécuter à 13h22
-    test_task.id = 1;
-    test_task.timing.minutes = (1ULL <<22);//minutes = 22
-    test_task.timing.hours = (1U <<13);//heure = 13
-    test_task.timing.daysofweek = 0x7F; //tous les jorus
-    test_task.cmd = NULL;
-    
-    //on fait comme si il était 13h22
-    struct tm test_time = {0};
-    test_time.tm_min =22;
-    test_time.tm_hour =13;
-    test_time.tm_wday =1;//lundi
-    
-    int res = to_run_or_not_to_run(&test_task, &test_time);
-    printf("to_run_or_not_to_run fake: %d\n", res);
-    
-    //test avec la vraie heure
+void test_precision(void) {
     time_t now = time(NULL);
-    struct tm *current_time = localtime(&now);
-    int res_now = to_run_or_not_to_run(&test_task, current_time);
-    printf("to_run_or_not_to_run true : %d\n", res_now);
+    struct tm *current = localtime(&now);
+    printf("Début à: %02d:%02d:%02d\n", 
+           current->tm_hour, current->tm_min, current->tm_sec);
+    
+    cooldown();
+    
+    now = time(NULL);
+    current = localtime(&now);
+    printf("Reprise à: %02d:%02d:%02d\n", 
+           current->tm_hour, current->tm_min, current->tm_sec);
+}
 
+int main(){
+	test_precision();
+	//chargement toutes les taches de l'arborescence
+	load_all_tasks(); //ça récupère tasks[] et nb_tasks
+	printf("tâches chargées : %zu\n", tasks_count);
+
+	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
-		request_t req ; //une requête 
-		ssize_t n = read(STDIN_FILENO, &req, sizeof(request_t)); //on lit la requête envoyée par tadmor
-		if(n == sizeof(request_t)){
-			//on convertit en little-endian
-			uint16_t opcode = be16toh(req.opcode); 
-        	uint64_t task_id = be64toh(req.task_id);
-			execute(opcode, task_id);
-			execute(0x5345,1); //test de la fonction print_stderr -> Affiche "Erreur : division par zéro"
-			execute(0x534f,1); //test de la fonction print_stdout -> Affiche "Bonjour tout le monde : task 1"		
+		time_t now = time(NULL);
+		struct tm *current = localtime(&now);
+
+		//pour chaque task chargée
+		for(size_t i=0; i<tasks_count; i++){
+			if(to_run_or_not_to_run(&tasks[i], current)){ //vérifie si la task doit s'exécuter
+				//si oui on l'exécute
+				pid_t pid = fork();
+				if(pid==0){//l'enfant exécute la tache tandis que le parent continue la boucle
+					uint16_t res = run_task(&tasks[i]);
+					_exit(res);
+				}
+				
+			}
 		}
-		
-		sleep(60);
+		cooldown();
 	}
 	return 0;
 }
