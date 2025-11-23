@@ -11,7 +11,7 @@
 
 #include "exec.h"
 #include "types.h"
-#include "util.h"
+
 
 //Fonction pour écrire les logs après chaque exécution de tâche (log = temps + code de sortie)
 static void run_log (uint64_t task_id, uint16_t exitcode){ 

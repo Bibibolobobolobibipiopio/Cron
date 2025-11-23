@@ -13,7 +13,6 @@
 #include "exec.h"
 #include "types.h"
 
-
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
 	char path[100]; //pour sotcker le chemin du fichier
