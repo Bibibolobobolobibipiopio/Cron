@@ -252,7 +252,22 @@ void execute(uint16_t opcode, uint64_t task_id){
 		}
 }
 
+void test_precision(void) {
+    time_t now = time(NULL);
+    struct tm *current = localtime(&now);
+    printf("Début à: %02d:%02d:%02d\n", 
+           current->tm_hour, current->tm_min, current->tm_sec);
+    
+    cooldown();
+    
+    now = time(NULL);
+    current = localtime(&now);
+    printf("Reprise à: %02d:%02d:%02d\n", 
+           current->tm_hour, current->tm_min, current->tm_sec);
+}
+
 int main(){
+	test_precision();
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
@@ -266,11 +281,15 @@ int main(){
 		for(size_t i=0; i<tasks_count; i++){
 			if(to_run_or_not_to_run(&tasks[i], current)){ //vérifie si la task doit s'exécuter
 				//si oui on l'exécute
-				run_task(&tasks[i]);
+				pid_t pid = fork();
+				if(pid==0){//l'enfant exécute la tache tandis que le parent continue la boucle
+					run_task(&tasks[i]);
+					_exit(0);
+				}
+				
 			}
 		}
-
-		sleep(60);
+		cooldown();
 	}
 	return 0;
 }
