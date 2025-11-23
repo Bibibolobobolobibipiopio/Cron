@@ -252,27 +252,10 @@ void execute(uint16_t opcode, uint64_t task_id){
 		}
 }
 
-void test_precision(void) {
-    time_t now = time(NULL);
-    struct tm *current = localtime(&now);
-    printf("Début à: %02d:%02d:%02d\n", 
-           current->tm_hour, current->tm_min, current->tm_sec);
-    
-    cooldown();
-    
-    now = time(NULL);
-    current = localtime(&now);
-    printf("Reprise à: %02d:%02d:%02d\n", 
-           current->tm_hour, current->tm_min, current->tm_sec);
-}
-
 int main(){
-	test_precision();
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
-	printf("tâches chargées : %zu\n", tasks_count);
 
-	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
