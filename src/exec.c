@@ -14,7 +14,7 @@
 
 
 //Fonction pour écrire les logs après chaque exécution de tâche (log = temps + code de sortie)
-static void run_log (uint64_t task_id, uint16_t exitcode){ 
+void run_log (uint64_t task_id, uint16_t exitcode){ 
     char path[100]; 
     sprintf(path, "tasks/%lu/times-exitcodes", task_id);
 
@@ -39,7 +39,7 @@ static void run_log (uint64_t task_id, uint16_t exitcode){
 }
 
 //Fonction pour exécuter une commande simple
-static uint16_t execute_simple_command(command_type *cmd, int fd_out, int fd_err){
+uint16_t execute_simple_command(command_type *cmd, int fd_out, int fd_err){
     pid_t pid = fork(); //on crée un processus fils
     
     if(pid < 0){
@@ -84,7 +84,7 @@ static uint16_t execute_simple_command(command_type *cmd, int fd_out, int fd_err
 }
 
 //Fonction pour exécuter une commande (simple ou séquence)
-static uint16_t execute_command(command_type *cmd, int fd_out, int fd_err){
+uint16_t execute_command(command_type *cmd, int fd_out, int fd_err){
     //Commande simple
     if(cmd->type == TYPE_SI){
         return execute_simple_command(cmd, fd_out, fd_err);
