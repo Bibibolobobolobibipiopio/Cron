@@ -10,12 +10,7 @@
 #include "../include/util.h"
 #include <dirent.h>
 #include <errno.h>
-#include <util.h>
 
-/// @brief Type de commande : Commande Simple. (0x5349)
-#define TYPE_SI 0x5349
-/// @brief Type de commande : Séquence de commandes. (0x5351)
-#define TYPE_SQ 0x5351
 
 /// @brief Nombre maximum de tâches que le système peut gérer. (1024)
 #define MAX_TASKS 1024
@@ -103,14 +98,21 @@ int load_args(int fd, command_type *cmd) {
     if(read(fd, &argc_be, 4) != 4) return -1;
     cmd->argc = be32toh(argc_be);
     if(cmd->argc < 1) return -1;
-    cmd->argv = malloc(sizeof(char*) * cmd->argc);
+    cmd->argv = malloc(sizeof(char*) * (cmd->argc +1)); // +1 pour le NULL final
     if(!cmd->argv) return -1;
     for(uint32_t i = 0; i < cmd->argc; i++) {
         uint32_t len;
         char *s = load_string(fd, &len);
-        if(!s) return -1;
+        if(!s){
+            for(uint32_t j = 0; j < i; j++) {
+                free(cmd->argv[j]);
+            }
+            free(cmd->argv);
+            return -1;
+        }
         cmd->argv[i] = s;
     }
+    cmd->argv[cmd->argc] = NULL; //NULL final pour execvp
     return 0;
 }
 

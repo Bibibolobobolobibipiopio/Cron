@@ -10,8 +10,8 @@
 #include <errno.h>
 
 #include "exec.h"
-#include "task.h"
-#include "command.h"
+#include "types.h"
+#include "util.h"
 
 //Fonction pour écrire les logs après chaque exécution de tâche (log = temps + code de sortie)
 static void run_log (uint64_t task_id, uint16_t exitcode){ 
@@ -39,7 +39,7 @@ static void run_log (uint64_t task_id, uint16_t exitcode){
 }
 
 //Fonction pour exécuter une commande simple
-static uint16_t execute_simple_command(struct command *cmd, int fd_out, int fd_err){
+static uint16_t execute_simple_command(command_type *cmd, int fd_out, int fd_err){
     pid_t pid = fork(); //on crée un processus fils
     
     if(pid < 0){
@@ -84,17 +84,17 @@ static uint16_t execute_simple_command(struct command *cmd, int fd_out, int fd_e
 }
 
 //Fonction pour exécuter une commande (simple ou séquence)
-static uint16_t execute_command(struct command *cmd, int fd_out, int fd_err){
+static uint16_t execute_command(command_type *cmd, int fd_out, int fd_err){
     //Commande simple
-    if(cmd->type == SIMPLE_CMD){
+    if(cmd->type == TYPE_SI){
         return execute_simple_command(cmd, fd_out, fd_err);
     }
 
     //Séquence de commandes
-    if(cmd->type == SEQUENCE_CMD){
+    if(cmd->type == TYPE_SQ){
         uint16_t exitcode = 0; 
-        for(int i=0 ; i<cmd->nb_commands ; i++){ //on exécute par tour chaque sous-commande
-            struct command *command = &cmd->commands[i];
+        for(int i=0 ; i<cmd->argc ; i++){ //on exécute par tour chaque sous-commande
+            command_type *command = &cmd->sous_commandes[i];
             exitcode = execute_command(command, fd_out, fd_err);
             if(exitcode == 0xFFFF){ 
                 return 0xFFFF ; //on arrête la séquence si une commande échoue
@@ -107,7 +107,7 @@ static uint16_t execute_command(struct command *cmd, int fd_out, int fd_err){
 }
 
 //Fonction pour exécuter une tâche
-void run_task(struct task *t){
+void run_task(task_type *t){
     char path_out[100]; 
     char path_err[100]; 
     sprintf(path_out, "tasks/%lu/stdout", t->id); 

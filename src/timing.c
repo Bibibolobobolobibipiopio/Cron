@@ -1,6 +1,9 @@
-#include <timing.h>
 #include <unistd.h>
 #include <stdio.h>
+#include <time.h>
+
+#include "exec.h"
+#include "types.h"
 
 int to_run_or_not_to_run(const task_type *task, const struct tm *current_time){
 	//on se déplace au bit de la minute désirée pour voir s'il vaut 1, si oui ça veut dire que c'est la minute attendue

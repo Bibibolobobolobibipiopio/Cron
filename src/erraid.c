@@ -8,9 +8,11 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include <request.h>
-#include <util.h>
+#include "request.h"
+#include "util.h"
 #include "exec.h"
+#include "types.h"
+
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
