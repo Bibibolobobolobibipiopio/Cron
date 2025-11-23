@@ -53,14 +53,14 @@ uint16_t execute_simple_command(command_type *cmd, int fd_out, int fd_err){
         int fd = dup2(fd_out, STDOUT_FILENO);
         if(fd < 0){
             perror("Erreur lors de la redirection de la sortie standard");
-            _exit(255); 
+            _exit(127); 
             
 
         }
         int fd2 = dup2(fd_err, STDERR_FILENO);
         if(fd2 < 0){
             perror("Erreur lors de la redirection de la sortie d'erreur");
-            _exit(255);
+            _exit(127);
             
         }
         //On exécute la commande
@@ -68,7 +68,7 @@ uint16_t execute_simple_command(command_type *cmd, int fd_out, int fd_err){
 
         //Si execvp échoue
         perror("Erreur lors de l'exécution de la commande");
-        _exit(255);
+        _exit(127);
         
     }
 
@@ -107,7 +107,7 @@ uint16_t execute_command(command_type *cmd, int fd_out, int fd_err){
 }
 
 //Fonction pour exécuter une tâche
-void run_task(task_type *t){
+uint16_t run_task(task_type *t){
     char path_out[100]; 
     char path_err[100]; 
     sprintf(path_out, "tasks/%lu/stdout", t->id); 
@@ -116,13 +116,13 @@ void run_task(task_type *t){
     int fd_out = open(path_out, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if(fd_out < 0){
         perror("Erreur lors de l'ouverture du fichier stdout"); 
-        return;
+        return -1 ; 
     }
 
     int fd_err = open(path_err, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if(fd_err < 0){
         perror("Erreur lors de l'ouverture du fichier stderr"); 
-        return;
+        return -1 ;
     }
 
     uint16_t exitcode = execute_command(&t->cmd, fd_out, fd_err);
@@ -130,7 +130,7 @@ void run_task(task_type *t){
     close(fd_out);
     close(fd_err);
 
-    return; 
+    return exitcode; 
 }
 
 

@@ -283,8 +283,8 @@ int main(){
 				//si oui on l'exécute
 				pid_t pid = fork();
 				if(pid==0){//l'enfant exécute la tache tandis que le parent continue la boucle
-					run_task(&tasks[i]);
-					_exit(0);
+					uint16_t res = run_task(&tasks[i]);
+					_exit(res);
 				}
 				
 			}

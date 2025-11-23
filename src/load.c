@@ -11,6 +11,14 @@
 #include <dirent.h>
 #include <errno.h>
 
+//Fonction pour comparer deux chaînes de caractères représentant des nombres entiers(correspondant aux sous-répertoires)
+int comparer_string (const void *string1, const void *string2){
+    const char *s1 = *(const char **)string1; //Déréférencement pour obtenir les chaînes
+    const char *s2 = *(const char **)string2;
+    int n1 = atoi(s1); //Conversion en entier
+    int n2 = atoi(s2);
+    return (n1 - n2); //Comparaison des entiers
+}
 
 /// @brief Nombre maximum de tâches que le système peut gérer. (1024)
 #define MAX_TASKS 1024
@@ -163,33 +171,39 @@ int load_command(const char *dirpath, command_type *cmd) {
     else if (cmd->type == TYPE_SQ) {
         DIR *d=opendir(dirpath);
         if(!d) return -1;
+        
         struct dirent *ent;
         size_t count=0;
+        char **names = NULL ; //tableau pour stocker les noms des sous-répertoires numériques 
 
+        //On parcourt le répertoire pour mettre les noms des sous-répertoires dans le tableau et les compter
         while ((ent = readdir(d)) != NULL) {
-        if (is_number(ent->d_name)) {
-            count++;
-        }
+            if (is_number(ent->d_name)) {
+                names = realloc(names, sizeof(char*) * (count + 1));
+                names[count] = strdup(ent->d_name); //copie du nom 
+                count++;
+
+            }
         }
 
         cmd->argc = count;
         cmd->sous_commandes = calloc(count, sizeof(command_type));
-        rewinddir(d);
 
-        size_t idx=0;
-
-        while ((ent = readdir(d)) != NULL) {
-        if (is_number(ent->d_name)) {
-            snprintf(path, sizeof(path), "%s/%s", dirpath, ent->d_name);
-            if (load_command(path, &cmd->sous_commandes[idx]) < 0) {
+        //On trie les noms dans l'ordre croissant
+        qsort(names, count, sizeof(char*), comparer_string);
+        
+        //On charge chaque sous-commande en utilisant les noms triés
+        for (size_t i = 0; i < count; i++) {
+            char path[200];
+            snprintf(path, sizeof(path), "%s/%s", dirpath, names[i]);
+            if(load_command(path, &cmd->sous_commandes[i])<0){
                 closedir(d);
-                return -1;
+                return -1; 
             }
-            idx++;
+            free(names[i]); //Libération de la mémoire du nom après utilisation
         }
-        }
+        free(names); //Libération du tableau des noms
         closedir(d);
-
         return 0;
     }
     return -1;
