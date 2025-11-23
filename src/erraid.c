@@ -13,6 +13,114 @@
 #include "exec.h"
 #include "types.h"
 
+//fonction pour lire le fichier timing
+int read_timing(uint64_t task_id){
+	char path[100]; //pour sotcker le chemin du fichier
+	int fd; //descripteur pour le fichier timing
+	uint64_t min;
+	uint32_t hrs;
+	uint16_t days;
+	
+	sprintf(path,"tasks/%lu/timing",task_id);//chemin
+	fd = open(path, O_RDONLY); 
+	if(fd<0){
+		return -1;
+	}
+
+	//lecture minutes sur 8 octets
+	if(read(fd,&min,8) != 8){
+		close(fd);
+		return -1;
+	}
+	//lecture heures sur 4 octets
+	if(read(fd,&hrs,4) != 4){
+		close(fd);
+		return -1;
+	}
+	//lecture jours sur 1 octet
+	if(read(fd,&days,1)!=1){
+		close(fd);
+		return -1;
+	}
+
+	close(fd);
+
+	//conversion big-endian en little-endian
+	int minutes = be64toh(min);
+	int hours = be32toh(hrs);
+
+	printf("minutes : %u\n heures : %u\n jour : %u\n", minutes,hours,days);
+
+	return 0;
+}
+
+//fonction pour lire les fichiers times-exitcodes
+int read_times_exitcodes(uint64_t task_id){
+	char path[100];
+	int fd; //descripteur pour le fichier times-exitcodes
+	sprintf(path, "tasks/%lu/times-exitcodes",task_id);
+
+	fd = open(path,O_RDONLY);
+	if(fd<0){
+		printf("tâche jamais exécutée\n");
+		return -1;
+	}
+
+	//récupérer taille fichier
+	struct stat st;
+	fstat(fd,&st);
+	off_t size=st.st_size;
+
+	printf("taille du fichier %lu\n",size);
+
+	//calculer le nombre d'exécutions (10 octets par exécutrion)
+	int count = size/10;
+	printf("nb d'exécutions détectées : %d\n",count);
+
+	if(count==0){
+		close(fd);
+		return -1;
+	}
+
+	//lecture chaque exécution
+	for(int i =0; i<count; i++){
+		int64_t time_bigendian; //lire le champ TIME
+		uint16_t exitcode_bigendian; //lire le champ EXITCODE
+
+		//lecture des octets correspondant à chaque champ
+		if(read(fd,&time_bigendian,8) != 8){
+			close(fd);
+			return -1;
+		}
+
+		if(read(fd,&exitcode_bigendian, 2) !=2){
+			close(fd);
+			return -1;
+		}
+
+		//conversions
+		int64_t time = be64toh(time_bigendian);
+		uint16_t exitcode = be16toh(exitcode_bigendian);
+
+		//conversion en date lisible
+        if(time>0){
+            char* date =ctime((time_t*)&time);
+            if(date){
+            	printf("date : %s", date);
+            }
+        }
+
+		if(exitcode == 0xFFFF){
+			printf("erreur\n");
+		}else{
+			printf("sortie\n");
+		}
+	}
+	close(fd);
+
+	return 0;
+}
+
 void list(void){
 	printf("LIST\n");
 }
