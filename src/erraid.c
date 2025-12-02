@@ -122,6 +122,7 @@ int read_times_exitcodes(uint64_t task_id){
 	return 0;
 }
 
+
 void list(void){
 	DIR *dirp;
 	struct dirent *entry; //stocker entrées du répertoire
@@ -131,6 +132,7 @@ void list(void){
 	dirp = opendir("tasks");
 
 	if(dirp == NULL){
+		printf("impossiblme d'ouvrir tasks");
 		perror("opendir");
 		return;
 	}
@@ -143,17 +145,54 @@ void list(void){
 
     	if(is_number(entry->d_name)){
     		tab_id = realloc(tab_id,sizeof(char*) * (count+1)); //ajout de l'id au tab
+
     		if(tab_id == NULL){
     			perror("realloc");
     			closedir(dirp);
     			return;
     		}
+
     		tab_id[count] = strdup(entry->d_name); //copie du nom de l'id dans le tab
     		count++;
     	}
     }
     closedir(dirp);
-	printf("LIST\n");
+
+    if(count ==0){
+    	printf("Aucune tâche trouvée");
+    	return;
+    }
+
+    qsort(tab_id,count,sizeof(char*), comparer_string);
+
+    for(size_t i = 0;i<count; i++){
+    	char path[256];
+    	uint16_t type;
+
+    	snprintf(path,sizeof(path), "tasks/%s/cmd/type",tab_id[i]);
+
+    	if(read_uint16_be(path, &type)==0){
+    		char *str;
+	    	switch(type){
+	    		case 0x5349:
+	    			str = "simple";
+	    			break;
+	    		case 0x5351:
+	    			str= "sequence";
+	    			break;
+	    		default:
+	    			str="mystere";
+	    			break;
+	    	}
+
+	    		printf("%s %s\n", tab_id[i],str);
+    		}
+    	free(tab_id[i]);
+    }
+
+    if(tab_id){
+    	free(tab_id);
+    }
 }
 
 void create(void){

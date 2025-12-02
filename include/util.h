@@ -13,5 +13,7 @@ bool is_number(const char *s);
 int to_run_or_not_to_run(const task_type *task, const struct tm *current_time);
 int load_all_tasks(void);
 void cooldown(void);
+int comparer_string (const void *string1, const void *string2);
+int read_uint16_be(const char *path, uint16_t *out);
 
 #endif
