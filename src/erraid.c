@@ -7,6 +7,7 @@
 #include <time.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <dirent.h>
 
 #include "request.h"
 #include "util.h"
@@ -122,6 +123,36 @@ int read_times_exitcodes(uint64_t task_id){
 }
 
 void list(void){
+	DIR *dirp;
+	struct dirent *entry; //stocker entrées du répertoire
+	char **tab_id = NULL; //tab pour les noms des réportoires
+	size_t count = 0; //nb d'id dans le répertoire
+
+	dirp = opendir("tasks");
+
+	if(dirp == NULL){
+		perror("opendir");
+		return;
+	}
+
+	//parcours de tasks
+	while ((entry=readdir(dirp))){
+    	if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0){
+    		continue;
+    	}
+
+    	if(is_number(entry->d_name)){
+    		tab_id = realloc(tab_id,sizeof(char*) * (count+1)); //ajout de l'id au tab
+    		if(tab_id == NULL){
+    			perror("realloc");
+    			closedir(dirp);
+    			return;
+    		}
+    		tab_id[count] = strdup(entry->d_name); //copie du nom de l'id dans le tab
+    		count++;
+    	}
+    }
+    closedir(dirp);
 	printf("LIST\n");
 }
 
@@ -252,25 +283,12 @@ void execute(uint16_t opcode, uint64_t task_id){
 		}
 }
 
-void test_precision(void) {
-    time_t now = time(NULL);
-    struct tm *current = localtime(&now);
-    printf("Début à: %02d:%02d:%02d\n", 
-           current->tm_hour, current->tm_min, current->tm_sec);
-    
-    cooldown();
-    
-    now = time(NULL);
-    current = localtime(&now);
-    printf("Reprise à: %02d:%02d:%02d\n", 
-           current->tm_hour, current->tm_min, current->tm_sec);
-}
-
 int main(){
-	test_precision();
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
+
+	list();
 
 	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
