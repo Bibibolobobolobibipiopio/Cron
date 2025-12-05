@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <types.h>
+#include <request.h>
 
 #define REQUEST "erraid-request"
 #define REPLY "erraid-reply"

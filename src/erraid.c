@@ -13,6 +13,7 @@
 #include "util.h"
 #include "exec.h"
 #include "types.h"
+#include <communication.h>
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
