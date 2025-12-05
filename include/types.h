@@ -36,4 +36,14 @@ typedef struct {
     char *times_exitcodes_path; ///< Chemin vers le fichier d'enregistrement des exécutions passées.
 } task_type;
 
+typedef struct task_el{
+    task_type *task;
+    struct task_el *next;
+} task_el;
+
+typedef struct{
+    task_el *head;
+    int count;
+} tasks_list;
+
 #endif
