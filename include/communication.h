@@ -10,16 +10,16 @@
 
 //struct pour les descripteurs de fichiers
 typedef struct{
-	int request_fd;
-	int reply_fd;
-	char *pipes_dir;
+	int request_fd; //tube pour les requetes
+	int reply_fd; //tube pour la reponse
+	char *pipes_dir; //repo pour les tubes
 } communication_pipes;
 
 communication_pipes *init_pipes(char *pipes_dir);
 void free_pipes(communication_pipes *pipes);
 
 int read_request(communication_pipes *pipes, request_t *request);
-int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len);
+int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len); //args qui correspondent au protocole
 
 void signal_handlers(void);
 

@@ -123,7 +123,6 @@ int read_times_exitcodes(uint64_t task_id){
 	return 0;
 }
 
-
 void list(void){
 	DIR *dirp;
 	struct dirent *entry; //stocker entrées du répertoire
@@ -324,6 +323,9 @@ void execute(uint16_t opcode, uint64_t task_id){
 }
 
 int main(){
+	//initialiser la communication
+	//communication_pipes *pipes = init_pipes("tmp/$USER/erraid/pipes");
+
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);

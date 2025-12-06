@@ -124,3 +124,13 @@ void free_pipes(communication_pipes *pipes) {
     free(pipes->pipes_dir);
     free(pipes);
 }
+
+//arrêt du démon quand avec ctrl
+void signal_handlers(void){
+    struct sigaction action;
+
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = terminate_handler;
+    sigaction(SIGINT, &action, NULL);
+    sigaction(SIGTERM, &action, NULL);
+}
