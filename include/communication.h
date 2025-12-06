@@ -5,8 +5,8 @@
 #include <types.h>
 #include <request.h>
 
-#define REQUEST "erraid-request"
-#define REPLY "erraid-reply"
+#define REQUEST "erraid-request-pipe"
+#define REPLY "erraid-reply-pipe"
 
 //struct pour les descripteurs de fichiers
 typedef struct{
