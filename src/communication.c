@@ -184,3 +184,32 @@ int read_request(communication_pipes *pipes, request_t *request){
     return 1 ; //lecture réussie
 }
 
+//fonction pour envoyer une réponse via le tube de réponses
+int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len){
+    //convertir anstype en big-endian
+    uint16_t anstype_be = htobe16(anstype);
+
+    //envoyer anstype
+    ssize_t w = write (pipes->reply_fd, &anstype_be, sizeof(anstype_be));
+    
+    if(w < 0){
+        perror("erreur lors de l'écriture de l'anstype\n");
+        return -1;
+    }
+
+    if((size_t)w != sizeof(anstype_be)){
+        fprintf (stderr, "erreur : écriture incomplète de l'anstype\n");
+        return -1;
+    }
+
+    //envoyer les données si elles existent
+    if(data != NULL && data_len > 0){
+        ssize_t w2 = write (pipes->reply_fd, data, data_len);
+        
+        if(w2 < 0){
+            perror("erreur lors de l'écriture des données\n");
+            return -1;
+        }
+    }
+    return 0; //envoi réussi
+}

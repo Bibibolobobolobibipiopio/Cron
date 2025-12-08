@@ -193,6 +193,8 @@ void list(void){
     if(tab_id){
     	free(tab_id);
     }
+	
+	send_reply(pipes, 0x4f4b /*OK*/, buffer, len); //envoi réponse
 }
 
 void create(void){
@@ -336,6 +338,13 @@ int main(){
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
+		request_t request;
+		int r = read_request(NULL, &request); //lecture requête depuis le tube de requêtes
+
+		if(r == 1){
+			execute(request.opcode, request.task_id); //exécution de la requête
+		}
+
 
 		//pour chaque task chargée
 		for(size_t i=0; i<tasks_count; i++){
