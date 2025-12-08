@@ -134,3 +134,53 @@ void signal_handlers(void){
     sigaction(SIGINT, &action, NULL);
     sigaction(SIGTERM, &action, NULL);
 }
+
+//fonction pour lecture requête depuis le tube de requêtes envoyée par tadmor
+int read_request(communication_pipes *pipes, request_t *request){
+    uint16_t opcode_be ; 
+
+    ssize_t r = read (pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
+    
+    if(r == 0){ //le client a fermé le pipe
+        return 0 ; 
+    }
+
+    if(r < 0){
+        if(errno == EAGAIN || errno == EWOULDBLOCK){
+            return 0 ; //pas de données à lire
+        }else{
+            perror("erreur lors de la lecture de l'opcode\n");
+            return -1; 
+        }
+    }
+        
+
+    if(r != sizeof(opcode_be)){
+        fprintf (stderr, "erreur : lecture incomplète de l'opcode\n");
+        return -1; 
+    }
+
+    //conversion en little-endian
+    request->opcode = be16toh(opcode_be);
+    request->task_id = 0 ; 
+
+    if(request->opcode == 0x4c53 /*LS*/ || request->opcode == 0x5458 /*TX*/ || request->opcode == 0x534f /*SO*/ || request->opcode == 0x5345 /*SE*/){
+        uint64_t task_id_be;
+        ssize_t r2 = read (pipes->request_fd, &task_id_be, sizeof(task_id_be));
+
+        if(r2 < 0){
+            perror("erreur lors de la lecture du task_id\n");
+            return -1; 
+        }
+
+        if(r2 != sizeof(task_id_be)){
+            fprintf (stderr, "erreur : lecture incomplète du task_id\n");
+            return -1; 
+        }
+
+        //conversion en little-endian
+        request->task_id = be64toh(task_id_be);
+    }
+    return 1 ; //lecture réussie
+}
+
