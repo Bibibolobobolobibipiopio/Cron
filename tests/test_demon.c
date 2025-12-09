@@ -4,8 +4,8 @@
 #include <endian.h>
 #include <errno.h>
 
-#include "../include/communication.h"
-#include "../include/request.h"
+#include <../include/communication.h>
+#include <../include/request.h>
 
 int main(){
     //création des tubes de communication

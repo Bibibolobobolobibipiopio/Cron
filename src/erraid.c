@@ -9,10 +9,10 @@
 #include <sys/stat.h>
 #include <dirent.h>
 
-#include "request.h"
-#include "util.h"
-#include "exec.h"
-#include "types.h"
+#include <request.h>
+#include <util.h>
+#include <exec.h>
+#include <types.h>
 #include <communication.h>
 
 //fonction pour lire le fichier timing
@@ -123,11 +123,13 @@ int read_times_exitcodes(uint64_t task_id){
 	return 0;
 }
 
-void list(void){
+void list(communication_pipes *pipes){
 	DIR *dirp;
 	struct dirent *entry; //stocker entrées du répertoire
 	char **tab_id = NULL; //tab pour les noms des réportoires
 	size_t count = 0; //nb d'id dans le répertoire
+	char buffer[] = "OK";
+	size_t len = strlen(buffer);
 
 	dirp = opendir("tasks");
 
@@ -326,13 +328,13 @@ void execute(uint16_t opcode, uint64_t task_id){
 
 int main(){
 	//initialiser la communication
-	//communication_pipes *pipes = init_pipes("tmp/$USER/erraid/pipes");
+	communication_pipes *pipes = init_pipes("tmp/$USER/erraid/pipes");
 
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
 
-	list();
+	list(pipes);
 
 	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
