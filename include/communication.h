@@ -2,8 +2,8 @@
 #define COMMUNICATION_H
 
 #include <stdint.h>
-#include <types.h>
-#include <request.h>
+#include "types.h"
+#include "request.h"
 
 #define REQUEST "erraid-request-pipe"
 #define REPLY "erraid-reply-pipe"

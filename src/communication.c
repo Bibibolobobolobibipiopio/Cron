@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <signal.h>
+#include <errno.h>
 
 #include <communication.h>
 #include <request.h>
@@ -54,7 +55,8 @@ communication_pipes *init_pipes(char *pipes_dir){
     pipes->pipes_dir =strdup(pipes_dir);
     
     //création repo si n'existe pas
-    if(mkdir(pipes_dir,0755) ==-1){
+    if(mkdir(pipes_dir,0755) < 0 && errno != EEXIST){
+        perror("mkdir");
         free(pipes->pipes_dir);
         free(pipes);
         return NULL;
@@ -67,7 +69,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     snprintf(reply_path, sizeof(reply_path), "%s/%s", pipes_dir, REPLY);
     
     //creation tubes
-    if(create_pipe(request_path) ==-1 ||create_pipe(reply_path) ==-1){
+    if(create_pipe(request_path) < 0||create_pipe(reply_path) < 0){
         free(pipes->pipes_dir);
         free(pipes);
         return NULL;
@@ -75,7 +77,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     
     //ouverture tube de requêtes en RDONLY et NONBLOCK
     pipes->request_fd = open_pipe(request_path, O_RDONLY | O_NONBLOCK);
-    if(pipes->request_fd == -1){
+    if(pipes->request_fd < 0){
         unlink(request_path);
         unlink(reply_path);
         free(pipes->pipes_dir);
@@ -83,9 +85,9 @@ communication_pipes *init_pipes(char *pipes_dir){
         return NULL;
     }
     
-    //ouverture tube de réponses en WRONLY
-    pipes->reply_fd = open_pipe(reply_path, O_WRONLY);
-    if (pipes->reply_fd == -1){
+    //ouverture tube de réponses en RDWR et NONBLOCK
+    pipes->reply_fd = open_pipe(reply_path, O_RDWR | O_NONBLOCK);
+    if (pipes->reply_fd < 0){
         close(pipes->request_fd);
         unlink(request_path);
         unlink(reply_path);
@@ -164,13 +166,17 @@ int read_request(communication_pipes *pipes, request_t *request){
     request->opcode = be16toh(opcode_be);
     request->task_id = 0 ; 
 
-    if(request->opcode == 0x4c53 /*LS*/ || request->opcode == 0x5458 /*TX*/ || request->opcode == 0x534f /*SO*/ || request->opcode == 0x5345 /*SE*/){
+    if(request->opcode == 0x5458 /*TX*/ || request->opcode == 0x534f /*SO*/ || request->opcode == 0x5345 /*SE*/ || request->opcode == 0x524D /*RM*/){
         uint64_t task_id_be;
         ssize_t r2 = read (pipes->request_fd, &task_id_be, sizeof(task_id_be));
 
         if(r2 < 0){
-            perror("erreur lors de la lecture du task_id\n");
-            return -1; 
+            if(errno == EAGAIN || errno == EWOULDBLOCK){
+                return 0 ; 
+            }else{
+                perror("erreur lors de la lecture du task_id\n");
+                return -1; 
+            }
         }
 
         if(r2 != sizeof(task_id_be)){
