@@ -9,11 +9,14 @@
 #include <sys/stat.h>
 #include <dirent.h>
 
-#include <request.h>
-#include <util.h>
-#include <exec.h>
-#include <types.h>
+#include "request.h"
+#include "util.h"
+#include "exec.h"
+#include "types.h"
 #include <communication.h>
+
+static communication_pipes *pipes = NULL;
+
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
@@ -122,20 +125,18 @@ int read_times_exitcodes(uint64_t task_id){
 
 	return 0;
 }
-
-void list(communication_pipes *pipes){
+void list(void){
 	DIR *dirp;
 	struct dirent *entry; //stocker entrées du répertoire
 	char **tab_id = NULL; //tab pour les noms des réportoires
 	size_t count = 0; //nb d'id dans le répertoire
-	char buffer[] = "OK";
-	size_t len = strlen(buffer);
 
 	dirp = opendir("tasks");
 
 	if(dirp == NULL){
-		printf("impossiblme d'ouvrir tasks");
+		const char *err="impossiblme d'ouvrir tasks";
 		perror("opendir");
+		if(pipes) send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
 		return;
 	}
 
@@ -147,25 +148,33 @@ void list(communication_pipes *pipes){
 
     	if(is_number(entry->d_name)){
     		tab_id = realloc(tab_id,sizeof(char*) * (count+1)); //ajout de l'id au tab
-
     		if(tab_id == NULL){
     			perror("realloc");
+				//on libère l'espace
+				for(size_t j=0;j<count;j++) free(tab_id[j]);
+				free(tab_id);
     			closedir(dirp);
     			return;
     		}
 
     		tab_id[count] = strdup(entry->d_name); //copie du nom de l'id dans le tab
+
     		count++;
     	}
     }
     closedir(dirp);
 
     if(count ==0){
-    	printf("Aucune tâche trouvée");
+    	const char *msg="Aucune tâche trouvée";
+		if(pipes) send_reply(pipes, 0x4f4b /*OK*/, (void*)msg, strlen(msg));
     	return;
     }
 
     qsort(tab_id,count,sizeof(char*), comparer_string);
+
+	size_t bufsize = 2048;
+	char *buffer = malloc(bufsize);
+	size_t pos = 0;
 
     for(size_t i = 0;i<count; i++){
     	char path[256];
@@ -186,9 +195,15 @@ void list(communication_pipes *pipes){
 	    			str="mystere";
 	    			break;
 	    	}
+				 int needed = snprintf(NULL, 0, "%s %s\n", tab_id[i], str);
+				if (pos + needed + 1 > bufsize) {
+					bufsize *= 2;
+					buffer = realloc(buffer, bufsize);
+				}
+				pos += snprintf(buffer + pos, bufsize - pos, "%s %s\n", tab_id[i], str);
+	    		//printf("%s %s\n", tab_id[i],str);
+    	}
 
-	    		printf("%s %s\n", tab_id[i],str);
-    		}
     	free(tab_id[i]);
     }
 
@@ -196,7 +211,12 @@ void list(communication_pipes *pipes){
     	free(tab_id);
     }
 	
-	send_reply(pipes, 0x4f4b /*OK*/, buffer, len); //envoi réponse
+	if(pipes){
+		send_reply(pipes, 0x4f4b /*OK*/, buffer, strlen(buffer)); //envoi réponse
+	}else{
+    	const char *err="Problème de pipe";
+		if(pipes) send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
+	}
 }
 
 void create(void){
@@ -217,12 +237,13 @@ void times_exitcodes(uint64_t task_id){
 
 void print_stdout(uint64_t task_id){
 	printf("STDOUT\n");
-	char path[100]; 
+	char path[128]; 
 	sprintf(path,"tasks/%lu/stdout", task_id); //on met dans path le chemin du fichier stdout de la tâche
 	
 	int fd = open(path, O_RDONLY); //descripteur pour le fichier stdout
 	if(fd < 0){
-		printf("Erreur lors de l'ouverture du fichier %s\n", path);
+		const char *err="Erreur lors de l'ouverture du fichier\n";
+		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		return; 
 	}
 
@@ -231,8 +252,9 @@ void print_stdout(uint64_t task_id){
 	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
 
 	if(size == 0){
-		printf("Erreur : le fichier est vide\n");
+		const char *err="Erreur : le fichier est vide\n";
 		close(fd);
+		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		return; 
 	}
 
@@ -246,7 +268,7 @@ void print_stdout(uint64_t task_id){
 
 	read(fd, buffer, size); 
 	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
-	printf("%s", buffer); //on affiche le contenu du fichier
+	send_reply(pipes, 0x4F4B /*OK*/, buffer, size);
 	free(buffer); 
 	close(fd); 
 
@@ -259,7 +281,8 @@ void print_stderr(uint64_t task_id){
 	
 	int fd = open(path, O_RDONLY); //descripteur pour le fichier stderr
 	if(fd < 0){
-		printf("Erreur lors de l'ouverture du fichier %s\n", path);
+		const char *err="Erreur lors de l'ouverture du fichier \n";
+		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		return; 
 	}
 
@@ -268,7 +291,8 @@ void print_stderr(uint64_t task_id){
 	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
 
 	if(size == 0){
-		printf("Erreur : le fichier est vide\n");
+		const char *err="Erreur : le fichier est vide\n";
+		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		close(fd);
 		return; 
 	}
@@ -276,21 +300,31 @@ void print_stderr(uint64_t task_id){
 	//Lire le contenu du fichier
 	char *buffer = malloc(size + 1);
 	if(buffer == NULL){
-		printf("Erreur d'allocation mémoire\n");
+		const char *err="Erreur d'allocation mémoire\n";
+		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		close(fd);
 		return; 
 	}
 
-	read(fd, buffer, size); 
+	size_t n=read(fd, buffer, size);
+	if(n == 0){
+		const char *err="Erreur de lecture du file\n";
+		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
+		free(buffer);
+		close(fd);
+		return; 
+	}
 	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
-	printf("%s", buffer); //on affiche le contenu du fichier
+	send_reply(pipes, 0x4F4B /*OK*/, buffer, size);//on affiche le contenu du fichier
 	free(buffer); 
 	close(fd);
 
 }
 
 void terminate(void){
-	printf("TERMINATE\n");
+	send_reply(pipes, 0x4F4B /*OK*/, NULL, 0);
+	free_pipes(pipes);
+	exit(0);
 }
 
 void execute(uint16_t opcode, uint64_t task_id){
@@ -328,20 +362,26 @@ void execute(uint16_t opcode, uint64_t task_id){
 
 int main(){
 	//initialiser la communication
-	communication_pipes *pipes = init_pipes("tmp/$USER/erraid/pipes");
+	pipes = init_pipes("./pipes");
+
+	if(!pipes){
+		fprintf(stderr, "Erreur init pipes\n");
+		exit(EXIT_FAILURE);
+	}
+
 
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
 
-	list(pipes);
+	list();
 
 	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
 		request_t request;
-		int r = read_request(NULL, &request); //lecture requête depuis le tube de requêtes
+		int r = read_request(pipes, &request); //lecture requête depuis le tube de requêtes
 
 		if(r == 1){
 			execute(request.opcode, request.task_id); //exécution de la requête
