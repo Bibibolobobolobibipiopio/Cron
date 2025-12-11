@@ -175,8 +175,9 @@ int read_request(communication_pipes *pipes, request_t *request){
 
     uint16_t opcode_be ; 
 
-    ssize_t r = read_all (pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
-    
+    ssize_t r = read_all(pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
+    printf("[debug] r=%zd, opcode_be=0x%04x\n", r, opcode_be);
+
     // if(r == 0){ //le client a fermé le pipe
     //     return 0 ; 
     // }

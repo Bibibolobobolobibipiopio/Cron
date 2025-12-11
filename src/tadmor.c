@@ -34,6 +34,7 @@ char *default_dir(){
 static int open_pipe_client(const char *path, int flags) {
     int fd = open(path, flags);
     if (fd < 0) {
+
         perror("open fifo");
         exit(EXIT_FAILURE);
     }
@@ -44,13 +45,23 @@ static int open_pipe_client(const char *path, int flags) {
 
 // Envoyer une requête
 static void send_request(int req_fd, uint16_t opcode, uint64_t task_id) {
-    request_t req;
-    req.opcode = htons(opcode);
-    req.task_id = htobe64(task_id);
+    uint16_t opcode_be = htobe16(opcode);
 
-    if (write(req_fd, &req, sizeof(req)) != sizeof(req)) {
-        perror("write request");
+    if (write_all(req_fd, &opcode_be, sizeof(opcode_be)) != sizeof(opcode_be)) {
+        perror("write opcode");
         exit(EXIT_FAILURE);
+    }
+
+    // envoyer task_id uniquement si nécessaire
+    if (opcode == 0x5458 || // TIMES_EXITCODES
+        opcode == 0x534f || // STDOUT
+        opcode == 0x5345 || // STDERR
+        opcode == 0x524d) { // RM
+        uint64_t task_id_be = htobe64(task_id);
+        if (write_all(req_fd, &task_id_be, sizeof(task_id_be)) != sizeof(task_id_be)) {
+            perror("write task");
+            exit(EXIT_FAILURE);
+        }
     }
 }
 
@@ -102,7 +113,7 @@ options parse_args(int argc, char **argv){
     opt.pipes_dir = malloc(PATH_MAX);
     snprintf(opt.pipes_dir, PATH_MAX, "/tmp/%s/erraid/pipes", usr); //chjemin par défaut
 
-    while((op = getopt(argc, argv, "l:x:o:e:p:q"))!= -1){
+    while((op = getopt(argc, argv,"lx:o:e:p:q"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
@@ -164,7 +175,7 @@ int main(int argc, char *argv[]) {
     char req_path[256], rep_path[256];
     snprintf(req_path, sizeof(req_path), "%s/%s", pipes_dir, REQUEST);
     snprintf(rep_path, sizeof(rep_path), "%s/%s", pipes_dir, REPLY);
-
+   
     int req_fd = open_pipe_client(req_path, O_WRONLY);
     int rep_fd = open_pipe_client(rep_path, O_RDONLY);
 

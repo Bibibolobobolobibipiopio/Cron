@@ -8,6 +8,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <pwd.h>
+
 
 #include "request.h"
 #include "util.h"
@@ -16,6 +18,19 @@
 #include <communication.h>
 
 static communication_pipes *pipes = NULL;
+
+char *default_dir(){
+    static char path[256];
+    const char *user = getenv("USER");
+    
+    if(user == NULL){
+        struct passwd *pw = getpwuid(getuid());
+        user =pw->pw_name;
+    }
+    
+    snprintf(path, sizeof(path), "/tmp/%s/erraid/pipes", user);
+    return path;
+}
 
 
 //fonction pour lire le fichier timing
@@ -383,22 +398,22 @@ void execute(uint16_t opcode, uint64_t task_id){
 			default:
 				//printf("Requête invalide\n");
 				if (pipes) {
-					const char *err = "Requête invalide";
+					const char *err = "Requête invalide\n";
+				    printf("opcode: 0x%04X\n", opcode);
+
 					send_reply(pipes, 0x4552, err, strlen(err));
 				}
 				break;
 		}
 }
 
-int main(int argc,char **argv){
+int main(){
+	char *pipes_dir = default_dir();
+	 printf("chemin pipes: %s\n", pipes_dir);
 	//initialiser la communication
-	const char *pipes_dir;
-	if(argc >1 && argv[1] && argv[1][0]!='\0'){
-		pipes_dir=argv[1];
-	}else{
-		pipes_dir="./pipes";
-	}
-	pipes = init_pipes((char *)pipes_dir);
+	//pipes = init_pipes("./pipes");
+
+	pipes = init_pipes(pipes_dir);
 
 	if(!pipes){
 		fprintf(stderr, "Erreur init pipes\n");
@@ -410,10 +425,9 @@ int main(int argc,char **argv){
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
 
-	//list();
+	list();
 
 	printf("DÉMON LANCÉ\n");
-	signal_handlers();
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
