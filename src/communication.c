@@ -6,6 +6,8 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <errno.h>
+#include <inttypes.h>
+
 
 #include <communication.h>
 #include <request.h>
@@ -77,6 +79,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     
     //ouverture tube de requêtes en RDONLY et NONBLOCK
     pipes->request_fd = open_pipe(request_path, O_RDONLY | O_NONBLOCK);
+    int dummy = open(request_path, O_WRONLY);
     if(pipes->request_fd < 0){
         unlink(request_path);
         unlink(reply_path);
@@ -86,7 +89,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     }
     
     //ouverture tube de réponses en RDWR et NONBLOCK
-    pipes->reply_fd = open_pipe(reply_path, O_RDWR | O_NONBLOCK);
+    pipes->reply_fd = open_pipe(reply_path, O_RDWR);
     if (pipes->reply_fd < 0){
         close(pipes->request_fd);
         unlink(request_path);
@@ -139,6 +142,8 @@ void signal_handlers(void){
 
 //fonction pour lecture requête depuis le tube de requêtes envoyée par tadmor
 int read_request(communication_pipes *pipes, request_t *request){
+    if(!pipes) return -1;
+
     uint16_t opcode_be ; 
 
     ssize_t r = read (pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
@@ -186,31 +191,55 @@ int read_request(communication_pipes *pipes, request_t *request){
 
         //conversion en little-endian
         request->task_id = be64toh(task_id_be);
+        //fprintf(stderr, "[daemon] opcode=0x%04x task_id=%" PRIu64 "\n", request->opcode, request->task_id);
     }
     return 1 ; //lecture réussie
 }
-
+//ecriture complète
+int write_all(int fd, const void *buf, size_t len){
+    const uint8_t *p=buf;
+    size_t left=len;
+    while(left){
+        ssize_t w=write(fd, p, left);
+        if(w<0){
+            if(errno ==EINTR) continue;
+            return -1;
+        }
+        p+=w;
+        if (w==0) return -1;
+        left -=(size_t)w;
+    }
+    return (ssize_t)len;
+}
 //fonction pour envoyer une réponse via le tube de réponses
 int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len){
+    if(!pipes) return -1;
     //convertir anstype en big-endian
     uint16_t anstype_be = htobe16(anstype);
+    uint32_t len_be= htobe32((uint32_t)data_len);
 
     //envoyer anstype
-    ssize_t w = write (pipes->reply_fd, &anstype_be, sizeof(anstype_be));
+    ssize_t w = write_all (pipes->reply_fd, &anstype_be, sizeof(anstype_be)); 
+    ssize_t l = write_all (pipes->reply_fd, &len_be, sizeof(len_be)); 
     
     if(w < 0){
         perror("erreur lors de l'écriture de l'anstype\n");
         return -1;
     }
-
+    
     if((size_t)w != sizeof(anstype_be)){
         fprintf (stderr, "erreur : écriture incomplète de l'anstype\n");
         return -1;
     }
 
+    if((size_t)l !=sizeof(len_be)){
+        fprintf (stderr, "erreur : écriture incomplète de la longueur\n");
+        return -1;
+    }
+
     //envoyer les données si elles existent
     if(data != NULL && data_len > 0){
-        ssize_t w2 = write (pipes->reply_fd, data, data_len);
+        ssize_t w2 = write_all (pipes->reply_fd, data, data_len);
         
         if(w2 < 0){
             perror("erreur lors de l'écriture des données\n");

@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <endian.h>
+#include <errno.h>
 
 #include "communication.h"
 #include "request.h"
@@ -32,25 +33,39 @@ static void send_request(int req_fd, uint16_t opcode, uint64_t task_id) {
     }
 }
 
+int read_all(int fd, const void *buf, size_t len){
+    const uint8_t *p=buf;
+    size_t left=len;
+    while(left){
+        ssize_t w=read(fd, p, left);
+        if(w<0){
+            if(errno ==EINTR) continue;
+            return -1;
+        }
+        p+=w;
+        left -=(size_t)w;
+    }
+    return len;
+}
 // Recevoir une réponse
 static void receive_reply(int rep_fd) {
     uint16_t anstype;
     uint32_t len_be;
     ssize_t r;
 
-    r = read(rep_fd, &anstype, sizeof(anstype));
-    if (r <= 0) { perror("read reply type"); exit(EXIT_FAILURE); }
+    r = read_all(rep_fd, &anstype, sizeof(anstype));
+    if (r <= 0) { perror("type lecture reponse"); exit(EXIT_FAILURE); }
     anstype = ntohs(anstype);
 
-    r = read(rep_fd, &len_be, sizeof(len_be));
-    if (r <= 0) { perror("read reply len"); exit(EXIT_FAILURE); }
+    r = read_all(rep_fd, &len_be, sizeof(len_be));
+    if (r <= 0) { perror("longueur reponse lecture"); exit(EXIT_FAILURE); }
     uint32_t len = ntohl(len_be);
 
     char *buffer = malloc(len + 1);
-    if (!buffer) { fprintf(stderr, "malloc failed\n"); exit(EXIT_FAILURE); }
+    if (!buffer) { fprintf(stderr, "problème malloc \n"); exit(EXIT_FAILURE); }
 
-    r = read(rep_fd, buffer, len);
-    if (r < 0) { perror("read payload"); free(buffer); exit(EXIT_FAILURE); }
+    r = read_all(rep_fd, buffer, len);
+    if (r < 0) { perror("erreur réponse"); free(buffer); exit(EXIT_FAILURE); }
 
     buffer[len] = '\0';
     printf("%s", buffer);
@@ -101,8 +116,9 @@ int main(int argc, char *argv[]) {
     snprintf(req_path, sizeof(req_path), "%s/%s", "./pipes", REQUEST);
     snprintf(rep_path, sizeof(rep_path), "%s/%s", "./pipes", REPLY);
 
+    int rep_fd = open_pipe_client(rep_path, O_RDWR);
     int req_fd = open_pipe_client(req_path, O_WRONLY);
-    int rep_fd = open_pipe_client(rep_path, O_RDONLY);
+
 
     send_request(req_fd, opcode, id);
     receive_reply(rep_fd);

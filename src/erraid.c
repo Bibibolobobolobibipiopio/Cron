@@ -112,6 +112,7 @@ int read_times_exitcodes(uint64_t task_id){
             char* date =ctime((time_t*)&time);
             if(date){
             	printf("date : %s", date);
+				send_reply(pipes, 0x4f4b /*OK*/, (void*)date, strlen(date));
             }
         }
 
@@ -212,7 +213,17 @@ void list(void){
     }
 	
 	if(pipes){
-		send_reply(pipes, 0x4f4b /*OK*/, buffer, strlen(buffer)); //envoi réponse
+		if (pos == 0) {
+			const char *msg = "pb client\n";
+			send_reply(pipes, 0x4f4b, (void*)msg, strlen(msg));
+		} else {
+			buffer[pos] = '\0';
+			//fprintf(stderr, "[daemon] Envoi LIST (%zu bytes)\n", pos);
+			send_reply(pipes, 0x4f4b, buffer, (size_t)pos);
+		}
+    	free(buffer);
+		
+
 	}else{
     	const char *err="Problème de pipe";
 		if(pipes) send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
@@ -233,6 +244,7 @@ void remove_task(uint64_t task_id){
 
 void times_exitcodes(uint64_t task_id){
 	printf("TIMES_EXITCODES\n");
+	read_times_exitcodes(task_id);
 }
 
 void print_stdout(uint64_t task_id){
@@ -355,14 +367,24 @@ void execute(uint16_t opcode, uint64_t task_id){
 				terminate();
 				break;
 			default:
-				printf("Requête invalide\n");
+				//printf("Requête invalide\n");
+				if (pipes) {
+					const char *err = "Requête invalide";
+					send_reply(pipes, 0x4552, err, strlen(err));
+				}
 				break;
 		}
 }
 
-int main(){
+int main(int argc,char **argv){
 	//initialiser la communication
-	pipes = init_pipes("./pipes");
+	const char *pipes_dir;
+	if(argc >1 && argv[1] && argv[1][0]!='\0'){
+		pipes_dir=argv[1];
+	}else{
+		pipes_dir="./pipes";
+	}
+	pipes = init_pipes((char *)pipes_dir);
 
 	if(!pipes){
 		fprintf(stderr, "Erreur init pipes\n");
@@ -374,9 +396,10 @@ int main(){
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
 
-	list();
+	//list();
 
 	printf("DÉMON LANCÉ\n");
+	signal_handlers();
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
