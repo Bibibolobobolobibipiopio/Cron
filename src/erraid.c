@@ -86,7 +86,13 @@ int read_times_exitcodes(uint64_t task_id){
 		close(fd);
 		return -1;
 	}
-
+    char *dates=malloc(count*64);
+	int pos_dates=0;
+	if(!dates){
+		perror("malloc date");
+		close(fd);
+		return -1;
+	}
 	//lecture chaque exécution
 	for(int i =0; i<count; i++){
 		int64_t time_bigendian; //lire le champ TIME
@@ -95,11 +101,13 @@ int read_times_exitcodes(uint64_t task_id){
 		//lecture des octets correspondant à chaque champ
 		if(read(fd,&time_bigendian,8) != 8){
 			close(fd);
+			free(dates);
 			return -1;
 		}
 
 		if(read(fd,&exitcode_bigendian, 2) !=2){
 			close(fd);
+			free(dates);
 			return -1;
 		}
 
@@ -111,8 +119,11 @@ int read_times_exitcodes(uint64_t task_id){
         if(time>0){
             char* date =ctime((time_t*)&time);
             if(date){
-            	printf("date : %s", date);
-				send_reply(pipes, 0x4f4b /*OK*/, (void*)date, strlen(date));
+				size_t len= strlen(date);
+            	if(len > 0 && date[len-1] == '\n') date[len-1] = '\0';
+
+                // Construire la ligne à envoyer
+               pos_dates += snprintf(dates+pos_dates, count*64 - pos_dates, "date : %s | %s\n", date, exitcode==0xFFFF ? "erreur" : "sortie");
             }
         }
 
@@ -122,6 +133,10 @@ int read_times_exitcodes(uint64_t task_id){
 			printf("sortie\n");
 		}
 	}
+	if(pipes){
+	    send_reply(pipes, 0x4f4b /*OK*/, dates, pos_dates);
+    }
+	free(dates);
 	close(fd);
 
 	return 0;
@@ -223,7 +238,6 @@ void list(void){
 		}
     	free(buffer);
 		
-
 	}else{
     	const char *err="Problème de pipe";
 		if(pipes) send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));

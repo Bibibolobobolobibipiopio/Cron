@@ -20,11 +20,33 @@ void terminate_handler(int sig){
 	stop = 1;
 }
 
+void create_dir(const char *path){
+    char tmp[1024];
+    char *p = NULL;
+    
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    size_t len = strlen(tmp);
+    
+    if(tmp[len - 1] =='/'){ //on le retire s'il existe
+        tmp[len - 1] = 0;
+    }
+
+    //creer chaque niveau du chemin
+    for(p = tmp + 1; *p;p++){
+        if (*p == '/'){
+            *p = 0;
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
+}
+
 //creation tube avec droits lecture et écriture
 int create_pipe(const char *path){
     unlink(path); //supp si le fichier existe deja
     
-    if(mkfifo(path, 0660)<0){
+    if(mkfifo(path, 0644)<0){
         perror("mkfifo");
         return -1;
     }
@@ -45,61 +67,68 @@ int open_pipe(const char *path, int flags){
 }
 
 //creation repo + tubes + ouverture tubes
-communication_pipes *init_pipes(char *pipes_dir){
-    communication_pipes *pipes = malloc(sizeof(communication_pipes));
-    if (pipes==NULL){
+communication_pipes *init_pipes(char *pipes){    
+    communication_pipes *pipes1 = malloc(sizeof(communication_pipes));
+    if (pipes1==NULL){
+        perror("malloc");
         return NULL;
     }
-    
     //pas encoire ouvert
-    pipes->request_fd =-1;
-    pipes->reply_fd =-1;
-    pipes->pipes_dir =strdup(pipes_dir);
+    pipes1->request_fd =-1;
+    pipes1->reply_fd =-1;
+    pipes1->pipes =strdup(pipes);
     
+    create_dir(pipes);
     //création repo si n'existe pas
-    if(mkdir(pipes_dir,0755) < 0 && errno != EEXIST){
+    if(mkdir(pipes,0755) < 0 && errno != EEXIST){
         perror("mkdir");
-        free(pipes->pipes_dir);
-        free(pipes);
+        free(pipes1->pipes);
+        free(pipes1);
         return NULL;
+    }else{
+        printf("repo existe deja");
     }
     
     //creation chemins
-    char request_path[265];
-    char reply_path[256];
-    snprintf(request_path, sizeof(request_path), "%s/%s", pipes_dir, REQUEST);
-    snprintf(reply_path, sizeof(reply_path), "%s/%s", pipes_dir, REPLY);
+    char request_path[512];
+    char reply_path[512];
+    snprintf(request_path, sizeof(request_path), "%s/%s", pipes, REQUEST);
+    snprintf(reply_path, sizeof(reply_path), "%s/%s", pipes, REPLY);
     
     //creation tubes
     if(create_pipe(request_path) < 0||create_pipe(reply_path) < 0){
-        free(pipes->pipes_dir);
-        free(pipes);
+        free(pipes1->pipes);
+        free(pipes1);
         return NULL;
     }
     
     //ouverture tube de requêtes en RDONLY et NONBLOCK
-    pipes->request_fd = open_pipe(request_path, O_RDONLY | O_NONBLOCK);
-    int dummy = open(request_path, O_WRONLY);
-    if(pipes->request_fd < 0){
+    pipes1->request_fd = open_pipe(request_path, O_RDONLY | O_NONBLOCK);
+    if(pipes1->request_fd < 0){
         unlink(request_path);
         unlink(reply_path);
-        free(pipes->pipes_dir);
-        free(pipes);
+        free(pipes1->pipes);
+        free(pipes1);
         return NULL;
     }
     
     //ouverture tube de réponses en RDWR et NONBLOCK
-    pipes->reply_fd = open_pipe(reply_path, O_RDWR);
-    if (pipes->reply_fd < 0){
-        close(pipes->request_fd);
+    pipes1->reply_fd = open_pipe(reply_path, O_RDWR | O_NONBLOCK);
+    if (pipes1->reply_fd < 0){
+        close(pipes1->request_fd);
         unlink(request_path);
         unlink(reply_path);
-        free(pipes->pipes_dir);
-        free(pipes);
+        free(pipes1->pipes);
+        free(pipes1);
         return NULL;
     }
-    
-    return pipes;
+    int flags = fcntl(pipes1->request_fd, F_GETFL);
+    fcntl(pipes1->request_fd, F_SETFL, flags & ~O_NONBLOCK);
+
+    flags = fcntl(pipes1->reply_fd, F_GETFL);
+    fcntl(pipes1->reply_fd, F_SETFL, flags & ~O_NONBLOCK);
+
+    return pipes1;
 }
 
 void free_pipes(communication_pipes *pipes) {
@@ -119,14 +148,14 @@ void free_pipes(communication_pipes *pipes) {
     //chemins pour supprimer
     char request_path[256];
     char reply_path[256];
-    snprintf(request_path, sizeof(request_path), "%s/%s", pipes->pipes_dir, REQUEST);
-    snprintf(reply_path, sizeof(reply_path), "%s/%s", pipes->pipes_dir, REPLY);
+    snprintf(request_path, sizeof(request_path), "%s/%s", pipes->pipes, REQUEST);
+    snprintf(reply_path, sizeof(reply_path), "%s/%s", pipes->pipes, REPLY);
     
     //supprimer fichiers des tubes
     unlink(request_path);
     unlink(reply_path);
     
-    free(pipes->pipes_dir);
+    free(pipes->pipes);
     free(pipes);
 }
 
@@ -146,11 +175,11 @@ int read_request(communication_pipes *pipes, request_t *request){
 
     uint16_t opcode_be ; 
 
-    ssize_t r = read (pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
+    ssize_t r = read_all (pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
     
-    if(r == 0){ //le client a fermé le pipe
-        return 0 ; 
-    }
+    // if(r == 0){ //le client a fermé le pipe
+    //     return 0 ; 
+    // }
 
     if(r < 0){
         if(errno == EAGAIN || errno == EWOULDBLOCK){
@@ -173,7 +202,7 @@ int read_request(communication_pipes *pipes, request_t *request){
 
     if(request->opcode == 0x5458 /*TX*/ || request->opcode == 0x534f /*SO*/ || request->opcode == 0x5345 /*SE*/ || request->opcode == 0x524D /*RM*/){
         uint64_t task_id_be;
-        ssize_t r2 = read (pipes->request_fd, &task_id_be, sizeof(task_id_be));
+        ssize_t r2 = read_all(pipes->request_fd, &task_id_be, sizeof(task_id_be));
 
         if(r2 < 0){
             if(errno == EAGAIN || errno == EWOULDBLOCK){
@@ -195,9 +224,24 @@ int read_request(communication_pipes *pipes, request_t *request){
     }
     return 1 ; //lecture réussie
 }
-//ecriture complète
-int write_all(int fd, const void *buf, size_t len){
-    const uint8_t *p=buf;
+//ecriture et lecture complète pour contourner le pb avec id
+ssize_t read_all(int fd, void *buf, size_t len){
+    uint8_t *p=buf;
+    size_t left=len;
+    while(left){
+        ssize_t w=read(fd, p, left);
+        if(w<0){
+            if(errno ==EINTR) continue;
+            return -1;
+        }
+
+        p+=w;
+        left -=(size_t)w;
+    }
+    return len;
+}
+ssize_t write_all(int fd, const void *buf, size_t len){
+    uint8_t *p=buf;
     size_t left=len;
     while(left){
         ssize_t w=write(fd, p, left);

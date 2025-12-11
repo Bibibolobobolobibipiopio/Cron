@@ -14,5 +14,5 @@ $(TARGET_DAEMON): $(SRC_DAEMON)
 $(TARGET_CLIENT): $(SRC_CLIENT)
 	$(CC) $(CFLAGS) -o $(TARGET_CLIENT) $(SRC_CLIENT)
 
-clean:
+distclean:
 	rm -f $(TARGET_DAEMON) $(TARGET_CLIENT) *.o
