@@ -156,6 +156,26 @@ int read_times_exitcodes(uint64_t task_id){
 
 	return 0;
 }
+
+int read_text_file(const char *path, char *buf, size_t size){
+	int fd = open(path, O_RDONLY);	
+	if(fd < 0){
+		return -1;
+	}	
+
+	ssize_t r = read(fd, buf, size -1);
+	close(fd);
+	if(r < 0){
+		return -1;
+	}
+	buf[r] = '\0'; //fin de la chaîne
+
+	if(r > 0 && buf[r - 1] == '\n'){
+		buf[r - 1] = '\0'; //supprimer le saut de ligne final
+	}
+	return 0;
+}
+
 void list(void){
 	DIR *dirp;
 	struct dirent *entry; //stocker entrées du répertoire
@@ -167,7 +187,7 @@ void list(void){
 	if(dirp == NULL){
 		const char *err="impossiblme d'ouvrir tasks";
 		perror("opendir");
-		if(pipes) send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
+		send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
 		return;
 	}
 
@@ -177,9 +197,9 @@ void list(void){
     		continue;
     	}
 
-    	if(is_number(entry->d_name)){
-    		tab_id = realloc(tab_id,sizeof(char*) * (count+1)); //ajout de l'id au tab
-    		if(tab_id == NULL){
+    	if(is_number(entry->d_name)){ //vérifie si le nom est un nombre
+    		char **tmp = realloc(tab_id,sizeof(char*) * (count+1)); //ajout de l'id au tab
+    		if(!tmp){
     			perror("realloc");
 				//on libère l'espace
 				for(size_t j=0;j<count;j++) free(tab_id[j]);
@@ -187,7 +207,7 @@ void list(void){
     			closedir(dirp);
     			return;
     		}
-
+			tab_id = tmp;
     		tab_id[count] = strdup(entry->d_name); //copie du nom de l'id dans le tab
 
     		count++;
@@ -197,23 +217,55 @@ void list(void){
 
     if(count ==0){
     	const char *msg="Aucune tâche trouvée";
-		if(pipes) send_reply(pipes, 0x4f4b /*OK*/, (void*)msg, strlen(msg));
+		send_reply(pipes, 0x4f4b /*OK*/, (void*)msg, strlen(msg));
     	return;
     }
 
+	//trier les id
     qsort(tab_id,count,sizeof(char*), comparer_string);
 
-	size_t bufsize = 2048;
+	size_t bufsize = 4096 ; //4096 car taille max d'un message dans un tube 
 	char *buffer = malloc(bufsize);
+	if(buffer == NULL){
+		perror("malloc buffer list");
+		//libération de tab_id
+		for(size_t j=0;j<count;j++){
+			free(tab_id[j]);
+		}
+		free(tab_id);
+		return;
+	}
 	size_t pos = 0;
 
+	//pour chaque id on lit les fichiers minute, hour, day et on construit la chaîne à envoyer
     for(size_t i = 0;i<count; i++){
-    	char path[256];
-    	uint16_t type;
+    	char path[256]; //pour stocker le chemin des fichiers
+		snprintf(path,sizeof(path), "tasks/%s",tab_id[i]);
 
-    	snprintf(path,sizeof(path), "tasks/%s/cmd/type",tab_id[i]);
+		char minute[64]; 
+		char hour[64];
+		char day[64];
 
-    	if(read_uint16_be(path, &type)==0){
+		char pmin[256];
+		char phour[256];
+		char pday[256];
+		
+		//chemins vers les fichiers minute, hour, day
+		snprintf(pmin, sizeof(pmin), "tasks/%s/minute", path);
+		snprintf(phour, sizeof(phour), "tasks/%s/hour", path);
+		snprintf(pday, sizeof(pday), "tasks/%s/day", path);
+
+		//lecture des fichier
+		if(read_text_file(pmin, minute, sizeof(minute)) < 0) continue ; 
+		if(read_text_file(phour, hour, sizeof(hour)) < 0) continue ;
+		if(read_text_file(pday, day, sizeof(day)) < 0) continue ;
+
+		//lecture du type de la tâche
+		uint16_t type;
+		char type_path[256];
+		snprintf(type_path, sizeof(type_path), "tasks/%s/type", path);
+
+    	/*if(read_uint16_be(path, &type)==0){
     		char *str;
 	    	switch(type){
 	    		case 0x5349:
@@ -233,30 +285,94 @@ void list(void){
 				}
 				pos += snprintf(buffer + pos, bufsize - pos, "%s %s\n", tab_id[i], str);
 	    		//printf("%s %s\n", tab_id[i],str);
-    	}
+    		}
 
-    	free(tab_id[i]);
-    }
+    		free(tab_id[i]);
+   		} */
 
-    if(tab_id){
-    	free(tab_id);
-    }
-	
-	if(pipes){
-		if (pos == 0) {
-			const char *msg = "pb client\n";
-			send_reply(pipes, 0x4f4b, (void*)msg, strlen(msg));
-		} else {
-			buffer[pos] = '\0';
-			//fprintf(stderr, "[daemon] Envoi LIST (%zu bytes)\n", pos);
-			send_reply(pipes, 0x4f4b, buffer, (size_t)pos);
-		}
-    	free(buffer);
+		if(read_uint16_be(type_path, &type) !=0) continue; //si erreur lecture type on passe à l'id suivant
 		
-	}else{
-    	const char *err="Problème de pipe";
-		if(pipes) send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
+		char cmd[1024] = {0}; //pour stocker la commande
+
+		//Pour les taches simples (SI) 
+		if(type == 0x5349){ 
+			char cmd_path[256];
+			snprintf(cmd_path, sizeof(cmd_path), "%s/cmd", path);
+
+			if(read_text_file(cmd_path, cmd, sizeof(cmd)) < 0){
+				strcpy(cmd, "??"); 
+			}
+		}
+
+		//Pour les taches de séquence (SQ)
+		else if(type == 0x5351){
+			int idx =0; //index pour les commandes de la séquence
+			int first_cmd = 1 ; 
+
+			while(1){
+				char seq_cmd_path[256]; //chemin vers la cmd de la séquence
+				char seq_cmd[256]; //pour stocker la commande lue
+				
+				snprintf(seq_cmd_path, sizeof(seq_cmd_path), "%s/seq_cmd_%d", path, idx);
+				
+				if(read_text_file(seq_cmd_path, seq_cmd, sizeof(seq_cmd)) < 0) break; 
+
+				//on ajoute successivement les commandes de la séquence
+				if(!first_cmd){
+					strcat(cmd, " ; ");
+				}
+
+				strcat(cmd,"( ");
+				strcat(cmd, seq_cmd);
+				strcat(cmd, " )");
+
+				first_cmd = 0; 
+				idx++; 
+			}
+
+			if(cmd[0] == '\0'){ //aucune commande lue
+				strcpy(cmd, "??");
+			}
+		}else{
+			strcpy(cmd, "??"); //type inconnu
+		}
+		
+		//la ligne que l'on va envoyer
+		int res = snprintf(NULL, 0, "%s: %s  %s  %s %s\n", tab_id[i],minute,hour,day,cmd);
+		if(pos + res + 1 > bufsize){
+			bufsize *=2;
+			buffer = realloc(buffer, bufsize);
+		}
+
+		pos += snprintf(buffer + pos, bufsize - pos, "%s: %s  %s  %s %s\n", tab_id[i],minute,hour,day,cmd);
+		free(tab_id[i]);
 	}
+	free(tab_id);
+	buffer[pos] = '\0';
+	send_reply(pipes, 0x4f4b /*OK*/, buffer, (size_t)pos);
+	free(buffer);
+
+
+    	/*if(tab_id){
+    		free(tab_id);
+    	}
+	
+		if(pipes){
+			if (pos == 0) {
+				const char *msg = "pb client\n";
+				send_reply(pipes, 0x4f4b, (void*)msg, strlen(msg));
+			} else {
+				buffer[pos] = '\0';
+				//fprintf(stderr, "[daemon] Envoi LIST (%zu bytes)\n", pos);
+				send_reply(pipes, 0x4f4b, buffer, (size_t)pos);
+			}
+    		free(buffer);
+		
+		}else{
+    		const char *err="Problème de pipe";
+			if(pipes) send_reply(pipes,0x4552,(void*)err, strlen(err));
+		}*/
+	
 }
 
 void create(void){

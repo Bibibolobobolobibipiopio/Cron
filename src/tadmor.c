@@ -73,18 +73,36 @@ static void receive_reply(int rep_fd) {
     ssize_t r;
 
     r = read_all(rep_fd, &anstype, sizeof(anstype));
-    if (r <= 0) { perror("type lecture reponse"); exit(EXIT_FAILURE); }
-    anstype = ntohs(anstype);
+    if (r <= 0) { 
+        perror("type lecture reponse"); 
+        exit(1); 
+    }
+    anstype = be16toh(anstype);
+
+    if(anstype == 0x4552) { // ER
+        fprintf(stderr, "Erreur reçue du démon\n");
+        exit(1); 
+    }
 
     r = read_all(rep_fd, &len_be, sizeof(len_be));
-    if (r <= 0) { perror("longueur reponse lecture"); exit(EXIT_FAILURE); }
-    uint32_t len = ntohl(len_be);
+    if (r <= 0) { 
+        perror("longueur reponse lecture"); 
+        exit(1); 
+    }
+    uint32_t len = be32toh(len_be);
 
     char *buffer = malloc(len + 1);
-    if (!buffer) { fprintf(stderr, "problème malloc \n"); exit(EXIT_FAILURE); }
+    if (!buffer) { 
+        fprintf(stderr, "problème malloc \n"); 
+        exit(1); 
+    }
 
     r = read_all(rep_fd, buffer, len);
-    if (r < 0) { perror("erreur réponse"); free(buffer); exit(EXIT_FAILURE); }
+    if (r != len) { 
+        perror("erreur réponse"); 
+        free(buffer); 
+        exit(1); 
+    }
 
     buffer[len] = '\0';
     printf("%s", buffer);

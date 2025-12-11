@@ -112,8 +112,8 @@ communication_pipes *init_pipes(char *pipes){
         return NULL;
     }
     
-    //ouverture tube de réponses en RDWR et NONBLOCK
-    pipes1->reply_fd = open_pipe(reply_path, O_RDWR | O_NONBLOCK);
+    //ouverture tube de réponses en WRONLY et NONBLOCK
+    pipes1->reply_fd = open_pipe(reply_path, O_WRONLY | O_NONBLOCK);
     if (pipes1->reply_fd < 0){
         close(pipes1->request_fd);
         unlink(request_path);
@@ -225,37 +225,43 @@ int read_request(communication_pipes *pipes, request_t *request){
     }
     return 1 ; //lecture réussie
 }
+
 //ecriture et lecture complète pour contourner le pb avec id
 ssize_t read_all(int fd, void *buf, size_t len){
     uint8_t *p=buf;
     size_t left=len;
-    while(left){
-        ssize_t w=read(fd, p, left);
+    
+    while(left > 0){ //tant qu'on a pas tout lu
+        ssize_t w = read(fd, p, left);
         if(w<0){
-            if(errno ==EINTR) continue;
+            if(errno == EINTR) continue; //si on est interrompu par un signal
             return -1;
         }
+        if(w==0) break; //fin de fichier
 
         p+=w;
         left -=(size_t)w;
     }
-    return len;
+    return (size_t)(len - left); //nb d'octets lus (len - left car left est le nb d'octets restants à lire)
 }
+
 ssize_t write_all(int fd, const void *buf, size_t len){
     uint8_t *p=buf;
     size_t left=len;
-    while(left){
+    while(left > 0){ //tant qu'on a pas tout écrit
         ssize_t w=write(fd, p, left);
         if(w<0){
             if(errno ==EINTR) continue;
             return -1;
         }
+        if(w==0) break; //rien d'écrit
         p+=w;
         if (w==0) return -1;
         left -=(size_t)w;
     }
     return (ssize_t)len;
 }
+
 //fonction pour envoyer une réponse via le tube de réponses
 int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len){
     if(!pipes) return -1;
