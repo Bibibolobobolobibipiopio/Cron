@@ -217,8 +217,7 @@ void list(void){
     closedir(dirp);
 
     if(count ==0){
-    	const char *msg="Aucune tâche trouvée";
-		send_reply(pipes, 0x4f4b /*OK*/, (void*)msg, strlen(msg));
+		send_reply(pipes, 0x4f4b /*OK*/, NULL, 0);
     	return;
     }
 
@@ -559,7 +558,6 @@ int main(int argc, char *argv[]){
 
 	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
-		cooldown();
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
 		request_t request;
@@ -582,6 +580,7 @@ int main(int argc, char *argv[]){
 				
 			}
 		}
+		cooldown();
 	}
 	return 0;
 }
