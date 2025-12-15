@@ -17,6 +17,7 @@
 #include "types.h"
 #include <communication.h>
 
+static char *run_dir = NULL; //répertoire d'exécution qui sert à construire le chemin des tubes
 static communication_pipes *pipes = NULL;
 
 char *default_dir(){
@@ -384,6 +385,7 @@ void combine(void){
 }
 
 void remove_task(uint64_t task_id){
+	//printf("Suppression de la tâche\n", task_id);
 	printf("REMOVE_TASK\n");
 }
 
@@ -523,13 +525,25 @@ void execute(uint16_t opcode, uint64_t task_id){
 		}
 }
 
-int main(){
-	char *pipes_dir = default_dir();
-	 printf("chemin pipes: %s\n", pipes_dir);
+int main(int argc, char *argv[]){
+	int opt; 
+	while((opt = getopt(argc, argv, "r:")) != -1){  
+		if(opt == 'r'){ //r : répertoire d'exécution
+			run_dir = strdup(optarg);
+		}
+	}
+	//char *pipes_dir = default_dir();
+	//printf("chemin pipes: %s\n", pipes_dir);
 	//initialiser la communication
 	//pipes = init_pipes("./pipes");
+	char pipe_path[256];
+	if(run_dir){
+		snprintf(pipe_path, sizeof(pipe_path), "%s/pipes", run_dir);
+	}else{
+		snprintf(pipe_path, sizeof(pipe_path), "%s", default_dir());
+	}
 
-	pipes = init_pipes(pipes_dir);
+	pipes = init_pipes(pipe_path);
 
 	if(!pipes){
 		fprintf(stderr, "Erreur init pipes\n");
@@ -541,7 +555,7 @@ int main(){
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
 
-	list();
+	//list();
 
 	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
@@ -554,7 +568,7 @@ int main(){
 			execute(request.opcode, request.task_id); //exécution de la requête
 		}
 
-
+		
 		//pour chaque task chargée
 		for(size_t i=0; i<tasks_count; i++){
 			if(to_run_or_not_to_run(&tasks[i], current)){ //vérifie si la task doit s'exécuter
