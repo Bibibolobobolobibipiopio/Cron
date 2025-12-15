@@ -99,8 +99,8 @@ communication_pipes *init_pipes(char *pipes_dir){
         return NULL;
     }
 
-    //ouverture tube de requêtes en RDWR et NONBLOCK
-    p->request_fd = open_pipe(request_path,O_RDWR | O_NONBLOCK);
+    //ouverture tube de requêtes en RDONLY et NONBLOCK
+    p->request_fd = open_pipe(request_path,O_RDONLY | O_NONBLOCK);
     if(p->request_fd < 0){
         perror("open request fifo");
         unlink(request_path);
@@ -110,7 +110,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     }
 
     //ouverture tube de réponses en RDWR et NONBLOCK
-    p->reply_fd = open_pipe(reply_path,O_RDWR | O_NONBLOCK);
+    p->reply_fd = open_pipe(reply_path,O_WRONLY);
     if(p->reply_fd < 0){
         perror("open reply fifo");
         unlink(request_path);
