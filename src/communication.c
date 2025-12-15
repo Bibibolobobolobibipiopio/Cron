@@ -90,6 +90,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     char reply_path[512];
     snprintf(request_path, sizeof(request_path), "%s/%s", pipes_dir, REQUEST);
     snprintf(reply_path, sizeof(reply_path), "%s/%s", pipes_dir, REPLY);
+
     
     ///creation tubes
     if(create_pipe(request_path) < 0||create_pipe(reply_path) < 0){
@@ -99,7 +100,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     }
 
     //ouverture tube de requêtes en RDWR et NONBLOCK
-    p->request_fd = open(request_path,O_RDWR | O_NONBLOCK);
+    p->request_fd = open_pipe(request_path,O_RDWR | O_NONBLOCK);
     if(p->request_fd < 0){
         perror("open request fifo");
         unlink(request_path);
@@ -109,7 +110,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     }
 
     //ouverture tube de réponses en RDWR et NONBLOCK
-    p->reply_fd = open(reply_path,O_RDWR | O_NONBLOCK);
+    p->reply_fd = open_pipe(reply_path,O_RDWR | O_NONBLOCK);
     if(p->reply_fd < 0){
         perror("open reply fifo");
         unlink(request_path);
@@ -255,6 +256,7 @@ ssize_t write_all(int fd, const void *buf, size_t len){
 //fonction pour envoyer une réponse via le tube de réponses
 int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len){
     if(!pipes) return -1;
+    
     //convertir anstype en big-endian
     uint16_t anstype_be = htobe16(anstype);
     uint32_t len_be= htobe32((uint32_t)data_len);
@@ -280,12 +282,17 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
 
     //envoyer les données si elles existent
     if(data != NULL && data_len > 0){
-        ssize_t w2 = write_all (pipes->reply_fd, data, data_len);
+        ssize_t w2 = write_all (pipes->reply_fd, data, data_len); 
         
         if(w2 < 0){
             perror("erreur lors de l'écriture des données\n");
             return -1;
         }
     }
+    
+    close(pipes->reply_fd); //fermer le descripteur pour forcer l'envoi quand le client a fini de lire
+    pipes->reply_fd = -1; // -1 = on marque comme fermé
+
+    
     return 0; //envoi réussi
 }
