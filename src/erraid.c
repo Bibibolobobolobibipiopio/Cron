@@ -83,6 +83,10 @@ int read_times_exitcodes(uint64_t task_id){
 
 	fd = open(path,O_RDONLY);
 	if(fd<0){
+		write_all(pipes->reply_fd, "ERNF", 4);
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        close(fd);
 		printf("tâche jamais exécutée\n");
 		return -1;
 	}
