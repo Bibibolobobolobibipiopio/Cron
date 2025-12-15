@@ -75,7 +75,7 @@ communication_pipes *init_pipes(char *pipes_dir){
     }
     //pas encoire ouvert
     p->request_fd =-1;
-    p->reply_fd =-1;
+    p->reply_fd = -1;
     p->pipes =strdup(pipes_dir);
     if(!p->pipes){
         perror("strdup");
@@ -99,8 +99,8 @@ communication_pipes *init_pipes(char *pipes_dir){
         return NULL;
     }
 
-    //ouverture tube de requêtes en RDWR et NONBLOCK
-    p->request_fd = open_pipe(request_path,O_RDWR | O_NONBLOCK);
+    //ouverture tube de requêtes en RDONLY et NONBLOCK
+    p->request_fd = open_pipe(request_path,O_RDONLY | O_NONBLOCK);
     if(p->request_fd < 0){
         perror("open request fifo");
         unlink(request_path);
@@ -109,8 +109,8 @@ communication_pipes *init_pipes(char *pipes_dir){
         return NULL;
     }
 
-    //ouverture tube de réponses en RDWR et NONBLOCK
-    p->reply_fd = open_pipe(reply_path,O_RDWR | O_NONBLOCK);
+    //ouverture tube de réponses en WRONLY
+    p->reply_fd = open_pipe(reply_path,O_WRONLY);
     if(p->reply_fd < 0){
         perror("open reply fifo");
         unlink(request_path);
@@ -283,13 +283,11 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
     //envoyer les données si elles existent
     if(data != NULL && data_len > 0){
         ssize_t w2 = write_all (pipes->reply_fd, data, data_len); 
-        
         if(w2 < 0){
             perror("erreur lors de l'écriture des données\n");
             return -1;
         }
     }
-    
     close(pipes->reply_fd); //fermer le descripteur pour forcer l'envoi quand le client a fini de lire
     pipes->reply_fd = -1; // -1 = on marque comme fermé
 
