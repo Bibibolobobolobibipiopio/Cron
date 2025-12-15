@@ -1,3 +1,7 @@
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#include <sys/socket.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,15 +15,6 @@
 #include <dirent.h>
 #include <errno.h>
 
-//Fonction pour comparer deux chaînes de caractères représentant des nombres entiers(correspondant aux sous-répertoires)
-int comparer_string (const void *string1, const void *string2){
-    const char *s1 = *(const char **)string1; //Déréférencement pour obtenir les chaînes
-    const char *s2 = *(const char **)string2;
-    int n1 = atoi(s1); //Conversion en entier
-    int n2 = atoi(s2);
-    return (n1 - n2); //Comparaison des entiers
-}
-
 /// @brief Nombre maximum de tâches que le système peut gérer. (1024)
 #define MAX_TASKS 1024
 
@@ -28,29 +23,6 @@ int comparer_string (const void *string1, const void *string2){
 task_type tasks[MAX_TASKS];
 /** @brief Compteur du nombre de tâches actuellement chargées dans le tableau #tasks. */
 size_t tasks_count=0;
-
-
-/**
- * @brief 
- *  Cette fonction ouvre le fichier spécifié, lit exactement 2 octets, 
- * @param path Le chemin du fichier à lire.
- * @param out Pointeur vers le uint16_t où stocker la valeur lue et convertie.
- * @return int  Retourne 0 en cas de succès, ou -1 en cas d'échec (échec de l'ouverture du fichier ou de la lecture). 
- */
-static int read_uint16_be(const char *path, uint16_t *out){
-    int fd = open(path, O_RDONLY);
-    if(fd<0) return -1;
-
-    uint16_t tmp;
-    if(read(fd, &tmp,2)!=2){
-        close(fd);
-        return -1;
-    }
-    close(fd);
-
-    *out= be16toh(tmp);
-    return 0;
-}
 
 int load_timing(const char *path, timing_type *t) {
     int fd = open(path, O_RDONLY);
