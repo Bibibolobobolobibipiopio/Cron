@@ -400,21 +400,23 @@ void print_stdout(uint64_t task_id){
 	
 	int fd = open(path, O_RDONLY); //descripteur pour le fichier stdout
 	if(fd < 0){
-		const char *err="Erreur lors de l'ouverture du fichier\n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
-		return; 
-	}
+        write_all(pipes->reply_fd, "ERNR", 4);
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        return; 
+    }
 
 	//Lire la taille du fichier
 	off_t size = lseek(fd,0,SEEK_END);
 	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
 
 	if(size == 0){
-		const char *err="Erreur : le fichier est vide\n";
-		close(fd);
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
-		return; 
-	}
+        write_all(pipes->reply_fd, "ERNF", 4);
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        close(fd);
+        return;
+    }
 
 	//Lire le contenu du fichier
 	char *buffer = malloc(size + 1);
@@ -439,21 +441,23 @@ void print_stderr(uint64_t task_id){
 	
 	int fd = open(path, O_RDONLY); //descripteur pour le fichier stderr
 	if(fd < 0){
-		const char *err="Erreur lors de l'ouverture du fichier \n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
-		return; 
-	}
+        write_all(pipes->reply_fd, "ERNR", 4);
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        return; 
+    }
 
 	//Lire la taille du fichier
 	off_t size = lseek(fd,0,SEEK_END);
 	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
 
 	if(size == 0){
-		const char *err="Erreur : le fichier est vide\n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
-		close(fd);
-		return; 
-	}
+        write_all(pipes->reply_fd, "ERNF", 4);
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        close(fd);
+        return;
+    }
 
 	//Lire le contenu du fichier
 	char *buffer = malloc(size + 1);
