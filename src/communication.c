@@ -68,7 +68,7 @@ int open_pipe(const char *path, int flags){
 
 //creation repo + tubes + ouverture tubes
 communication_pipes *init_pipes(char *pipes_dir){    
-    communication_pipes *p = malloc(sizeof(*p));
+    communication_pipes *p = malloc(sizeof(*p) * strlen(pipes_dir +1 ));
     if (p==NULL){
         perror("malloc");
         return NULL;
