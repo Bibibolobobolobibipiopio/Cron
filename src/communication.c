@@ -259,11 +259,11 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
     
     //convertir anstype en big-endian
     uint16_t anstype_be = htobe16(anstype);
-    uint32_t len_be= htobe32((uint32_t)data_len);
+    //uint32_t len_be= htobe32((uint32_t)data_len);
 
     //envoyer anstype
     ssize_t w = write_all (pipes->reply_fd, &anstype_be, sizeof(anstype_be)); 
-    ssize_t l = write_all (pipes->reply_fd, &len_be, sizeof(len_be)); 
+    //ssize_t l = write_all (pipes->reply_fd, &len_be, sizeof(len_be)); 
     
     if(w < 0){
         perror("erreur lors de l'écriture de l'anstype\n");
@@ -275,10 +275,10 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
         return -1;
     }
 
-    if((size_t)l !=sizeof(len_be)){
-        fprintf (stderr, "erreur : écriture incomplète de la longueur\n");
-        return -1;
-    }
+    // if((size_t)l !=sizeof(len_be)){
+    //     fprintf (stderr, "erreur : écriture incomplète de la longueur\n");
+    //     return -1;
+    // }
 
     //envoyer les données si elles existent
     if(data != NULL && data_len > 0){

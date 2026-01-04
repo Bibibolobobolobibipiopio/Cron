@@ -197,16 +197,14 @@ int read_text_file(const char *path, char *buf, size_t size){
 }
 
 size_t calculate_command_size(command_type *cmd) {
-    size_t size = 4; // type 4 bytes
+    size_t size = 2 + 4; // type_be + argc_be
     if (cmd->type == 0x5349) {
-        size += 4; // argc_le
         for (uint32_t i = 0; i < cmd->argc; i++) {
             if (cmd->argv && cmd->argv[i]) {
-                size += 4 + strlen(cmd->argv[i]); // len_le + string
+                size += 4 + strlen(cmd->argv[i]);
             }
         }
     } else if (cmd->type == 0x5351) {
-        size += 4; // nbcmds_be
         for (uint32_t i = 0; i < cmd->argc; i++) {
             size += calculate_command_size(&cmd->sous_commandes[i]);
         }
@@ -215,34 +213,25 @@ size_t calculate_command_size(command_type *cmd) {
 }
 
 void append_command(char *buffer, size_t *pos, command_type *cmd) {
-    char type_str[4] = {0};
-    if (cmd->type == 0x5349) {
-        memcpy(type_str, "SI", 2);
-    } else if (cmd->type == 0x5351) {
-        memcpy(type_str, "SQ", 2);
-    } else {
-        memcpy(type_str, "??", 2);
-    }
-    memcpy(buffer + *pos, type_str, 4);
+    uint16_t type_be = htobe16(cmd->type);
+    memcpy(buffer + *pos, &type_be, 2);
+    *pos += 2;
+
+    uint32_t argc_be = htobe32(cmd->argc);
+    memcpy(buffer + *pos, &argc_be, 4);
     *pos += 4;
 
     if (cmd->type == 0x5349) { // simple
-        uint32_t argc_le = htole32(cmd->argc);
-        memcpy(buffer + *pos, &argc_le, 4);
-        *pos += 4;
         for (uint32_t i = 0; i < cmd->argc; i++) {
             if (cmd->argv && cmd->argv[i]) {
-                uint32_t len_le = htole32(strlen(cmd->argv[i]));
-                memcpy(buffer + *pos, &len_le, 4);
+                uint32_t len_be = htobe32(strlen(cmd->argv[i]));
+                memcpy(buffer + *pos, &len_be, 4);
                 *pos += 4;
                 memcpy(buffer + *pos, cmd->argv[i], strlen(cmd->argv[i]));
                 *pos += strlen(cmd->argv[i]);
             }
         }
     } else if (cmd->type == 0x5351) { // sequence
-        uint32_t nbcmds_be = htobe32(cmd->argc);
-        memcpy(buffer + *pos, &nbcmds_be, 4);
-        *pos += 4;
         for (uint32_t i = 0; i < cmd->argc; i++) {
             append_command(buffer, pos, &cmd->sous_commandes[i]);
         }
@@ -256,10 +245,10 @@ void list(void) {
     }
 
     // Calculer la taille totale du buffer
-    size_t total_size = 4; // num_tasks_le
+    size_t total_size = 4; // num_tasks_be
     for (size_t i = 0; i < tasks_count; i++) {
         task_type *task = &tasks[i];
-        total_size += 8 + 4 + 8 + 4 + 1; // id_le, type_be, minutes_le, hours_le, daysofweek
+        total_size += 8 + 8 + 4 + 1; // id_be, type_be, minutes_be, hours_be, daysofweek
         total_size += calculate_command_size(&task->cmd);
     }
 
@@ -272,39 +261,33 @@ void list(void) {
     size_t pos = 0;
 
     // num_tasks
-    uint32_t num_tasks_le = htole32(tasks_count);
-    memcpy(buffer + pos, &num_tasks_le, 4);
+    uint32_t num_tasks_be = htobe32(tasks_count);
+    memcpy(buffer + pos, &num_tasks_be, 4);
     pos += 4;
 
     // Pour chaque tâche
-    for (size_t i = 0; i < tasks_count; i++) {
-        task_type *task = &tasks[i];
+    for (size_t i = tasks_count; i > 0; i--) {
+        task_type *task = &tasks[i - 1];
 
         // id
-        uint64_t id_le = htole64(task->id);
-        memcpy(buffer + pos, &id_le, 8);
+        uint64_t id_be = htobe64(task->id);
+        memcpy(buffer + pos, &id_be, 8);
         pos += 8;
 
         // type
-        char type_str[4] = {0};
-        if (task->cmd.type == 0x5349) {
-            memcpy(type_str, "SI", 2);
-        } else if (task->cmd.type == 0x5351) {
-            memcpy(type_str, "SQ", 2);
-        } else {
-            memcpy(type_str, "??", 2);
-        }
-        memcpy(buffer + pos, type_str, 4);
-        pos += 4;
+      	// uint16_t type_be = htobe16(task->cmd.type);
+		// memcpy(buffer + pos, &type_be, 2);
+		// pos += 2;
+
 
         // minutes
-        uint64_t minutes_le = htole64(task->timing.minutes);
-        memcpy(buffer + pos, &minutes_le, 8);
+        uint64_t minutes_be = htobe64(task->timing.minutes);
+        memcpy(buffer + pos, &minutes_be, 8);
         pos += 8;
 
         // hours
-        uint32_t hours_le = htole32(task->timing.hours);
-        memcpy(buffer + pos, &hours_le, 4);
+        uint32_t hours_be = htobe32(task->timing.hours);
+        memcpy(buffer + pos, &hours_be, 4);
         pos += 4;
 
         // daysofweek
