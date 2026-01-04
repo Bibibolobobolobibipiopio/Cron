@@ -80,6 +80,7 @@ int read_timing(uint64_t task_id){
 int read_times_exitcodes(uint64_t task_id){
 	char path[100];
 	int fd; //descripteur pour le fichier times-exitcodes
+
 	sprintf(path, "tasks/%lu/times-exitcodes",task_id);
 
 	fd = open(path,O_RDONLY);
@@ -108,18 +109,21 @@ int read_times_exitcodes(uint64_t task_id){
 		return -1;
 	}
     char *dates=malloc(count*10);
-	
-	uint32_t count_be = htole32(count);
-	uint32_t zero = 0;
+	if (!dates) { perror("malloc"); close(fd); return -1; }
+	memset(dates, 0, count*10);
 
-	// memcpy(dates, &count_be, 4);
-	// memcpy(dates + 4, &zero, 4);
+
 	int pos_dates=0;
+
 	if(!dates){
 		perror("malloc date");
 		close(fd);
 		return -1;
 	}
+	// Tableaux pour stocker temps et exitcodes
+    int64_t *times = malloc(count * sizeof(int64_t));
+    uint16_t *exitcodes = malloc(count * sizeof(uint16_t));
+    if (!times || !exitcodes) { perror("malloc"); close(fd); return -1; }
 
 	//lecture chaque exécution
 	for(int i =0; i<count; i++){
@@ -138,42 +142,54 @@ int read_times_exitcodes(uint64_t task_id){
 			free(dates);
 			return -1;
 		}
-		memcpy(dates+i*10+8,&exitcode_bigendian,2);
-		// //conversions
-		//uint16_t exitcode = be16toh(exitcode_bigendian);
+		times[i] = be64toh(time_bigendian);
+        exitcodes[i] = be16toh(exitcode_bigendian);
+		//conversions
+		uint16_t exitcode = be16toh(exitcode_bigendian);
+		exitcode_bigendian = htobe16(exitcode);
 
-		// //conversion en date lisible
-        // if(time>0){
-        //     char* date =ctime((time_t*)&time);
-        //     if(date){
-		// 		size_t len= strlen(date);
-        //     	if(len > 0 && date[len-1] == '\n') date[len-1] = '\0';
-
-        //         // Construire la ligne à envoyer
-        //        pos_dates += snprintf(dates+pos_dates, count*64 - pos_dates, "date : %s | %s\n", date, exitcode==0xFFFF ? "erreur" : "sortie");
-        //     }
-        // }
 		int64_t time = be64toh(time_bigendian);
-		memcpy(dates+i*10,&time,8);
-		// if(exitcode == 0xFFFF){
-		// 	printf("erreur\n");
-		// }else{
-		// 	printf("sortie\n");
-		// }
+		time_bigendian = htobe64(time); 
+		memcpy(dates+i*10,&time_bigendian,8);
+		memcpy(dates + i*10 + 8, &exitcode_bigendian, 2);
+
 	}
-	if(pipes){
+	if(pipes && pipes->reply_fd >= 0){
+		uint32_t count_be = htobe32(count);
+
 		write_all(pipes->reply_fd, "OK", 2);
 		write_all(pipes->reply_fd, &count_be, 4);
-		write_all(pipes->reply_fd, &zero, 4);
-		write_all(pipes->reply_fd, dates	, count * 10);
+		write_all(pipes->reply_fd, dates, count*10);
 		close(pipes->reply_fd);
 		pipes->reply_fd = -1;
     }
-	
+
+	if(pipes && pipes->reply_fd >= 0){
+		char *text_buf = malloc(count * 64);
+		if (!text_buf) { free(times); free(exitcodes); return -1; }
+
+		int pos_client = 0;
+		char line[64];
+		for (int i = 0; i < count; i++) {
+			time_t t = (time_t)times[i];
+			struct tm tm_time;
+			localtime_r(&t, &tm_time);
+			int len = strftime(line, sizeof(line), "%Y-%m-%d %H:%M:%S", &tm_time);
+			len += snprintf(line + len, sizeof(line) - len, " %d\n", exitcodes[i]);
+			memcpy(text_buf + pos_client, line, len);
+			pos_client += len;
+		}
+
+		send_reply(pipes, 0x4f4b /*OK*/, text_buf, pos_client);
+	    free(text_buf);
+	}
+    free(times);
+    free(exitcodes);
+
 
 	free(dates);
 	close(fd);
-
+	
 	return 0;
 }
 
@@ -354,8 +370,9 @@ void print_stdout(uint64_t task_id){
 	}
 
 	read(fd, buffer, size); 
-	buffer[size] = 'test\0'; //pour ajoueter un caractère de fin de chaîne 
-	send_reply(pipes, 0x4F4B /*OK*/, buffer, size);
+	uint32_t len_be = htobe32(size); //pour ajoueter un caractère de fin de chaîne 
+	send_reply_with_length(pipes, 0x4F4B, buffer, size);
+
 	free(buffer); 
 	close(fd); 
 
@@ -390,7 +407,7 @@ void print_stderr(uint64_t task_id){
 	char *buffer = malloc(size + 1);
 	if(buffer == NULL){
 		const char *err="Erreur d'allocation mémoire\n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
+		send_reply_with_length(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		close(fd);
 		return; 
 	}
@@ -398,13 +415,13 @@ void print_stderr(uint64_t task_id){
 	size_t n=read(fd, buffer, size);
 	if(n == 0){
 		const char *err="Erreur de lecture du file\n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
+		send_reply_with_length(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		free(buffer);
 		close(fd);
 		return; 
 	}
 	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
-	send_reply(pipes, 0x4F4B /*OK*/, buffer, size);//on affiche le contenu du fichier
+	send_reply_with_length(pipes, 0x4F4B /*OK*/, buffer, size);//on affiche le contenu du fichier
 	free(buffer); 
 	close(fd);
 

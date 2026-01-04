@@ -296,3 +296,16 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
     
     return 0; //envoi réussi
 }
+
+void send_reply_with_length(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len) {
+    if(!pipes) return;
+    uint16_t anstype_be = htobe16(anstype);
+    write_all(pipes->reply_fd, &anstype_be, 2);
+    uint32_t len_be = htobe32(data_len);
+    write_all(pipes->reply_fd, &len_be, 4);
+    if(data && data_len > 0){
+        write_all(pipes->reply_fd, data, data_len);
+    }
+    close(pipes->reply_fd);
+    pipes->reply_fd = -1;
+}
