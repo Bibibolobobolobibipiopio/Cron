@@ -9,6 +9,7 @@
 #include <pwd.h>
 #include <unistd.h>
 #include <errno.h>
+#include <time.h>
 
 #include "communication.h"
 #include "request.h"
@@ -67,9 +68,10 @@ static void send_request(int req_fd, uint16_t opcode, uint64_t task_id) {
 
 
 // Recevoir une réponse
-static void receive_reply(int rep_fd) {
+static void receive_reply(int rep_fd, uint16_t opcode) {
     uint16_t anstype;
     uint32_t len_be;
+    uint32_t count_be;
     ssize_t r;
 
     r = read_all(rep_fd, &anstype, sizeof(anstype));
@@ -82,6 +84,30 @@ static void receive_reply(int rep_fd) {
     if(anstype == 0x4552) { // ER
         fprintf(stderr, "Erreur reçue du démon\n");
         exit(1); 
+    }
+    // on regarde si c'est une réponse spéciale pour TIMES_EXITCODES
+    if (opcode == 0x5458) {
+        read_all(rep_fd, &count_be, 4);
+        uint32_t count = be32toh(count_be);
+
+        for (uint32_t i = 0; i < count; i++) {
+            uint64_t time_be;
+            uint16_t exit_be;
+
+            read_all(rep_fd, &time_be, 8);
+            read_all(rep_fd, &exit_be, 2);
+
+            time_t t = be64toh(time_be);
+            int exitcode = be16toh(exit_be);
+
+            struct tm tm;
+            localtime_r(&t, &tm);
+
+            char buf[64];
+            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm);
+            printf("%s %d\n", buf, exitcode);
+        }
+        return;
     }
 
     r = read_all(rep_fd, &len_be, sizeof(len_be));
@@ -198,7 +224,7 @@ int main(int argc, char *argv[]) {
     int rep_fd = open_pipe_client(rep_path, O_RDONLY);
 
     send_request(req_fd, opcode, id);
-    receive_reply(rep_fd);
+    receive_reply(rep_fd, opcode);
 
     close(req_fd);
     close(rep_fd);

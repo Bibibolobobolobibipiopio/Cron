@@ -164,25 +164,7 @@ int read_times_exitcodes(uint64_t task_id){
 		pipes->reply_fd = -1;
     }
 
-	if(pipes && pipes->reply_fd >= 0){
-		char *text_buf = malloc(count * 64);
-		if (!text_buf) { free(times); free(exitcodes); return -1; }
 
-		int pos_client = 0;
-		char line[64];
-		for (int i = 0; i < count; i++) {
-			time_t t = (time_t)times[i];
-			struct tm tm_time;
-			localtime_r(&t, &tm_time);
-			int len = strftime(line, sizeof(line), "%Y-%m-%d %H:%M:%S", &tm_time);
-			len += snprintf(line + len, sizeof(line) - len, " %d\n", exitcodes[i]);
-			memcpy(text_buf + pos_client, line, len);
-			pos_client += len;
-		}
-
-		send_reply(pipes, 0x4f4b /*OK*/, text_buf, pos_client);
-	    free(text_buf);
-	}
     free(times);
     free(exitcodes);
 
