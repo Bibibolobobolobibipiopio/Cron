@@ -76,3 +76,50 @@ int read_uint16_be(const char *path, uint16_t *out){
     *out= be16toh(tmp);
     return 0;
 }
+
+// tasks_list *create_tasks_list(void){
+//     tasks_list *list = malloc(sizeof(tasks_list));
+
+//     if(list == NULL){
+//         return NULL;
+//     }
+
+//     list->head = NULL;
+//     list->count = 0;
+
+//     return list;
+// }
+
+// void free_tasks_list(tasks_list *list){
+//     if(list == NULL){
+//         return;
+//     }
+
+//     task_el *current = list->head;
+//     while(current){
+//         task_el *next = current->next;
+//         free(current);
+//         current = next;
+//     }
+
+//     free(list);
+// }
+
+// task_type *add_tasks_list(tasks_list *list, task_type *task){
+//     if(list ==NULL || task == NULL){
+//         return NULL;
+//     }
+    
+//     task_el *element = malloc(sizeof(task_el));
+
+//     if(element == NULL){
+//         return NULL;
+//     }
+    
+//     element->task = task;
+//     element->next = list->head;
+//     list->head = element;
+//     list->count++;
+
+//     return task;
+// }
