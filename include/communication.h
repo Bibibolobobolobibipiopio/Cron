@@ -2,6 +2,7 @@
 #define COMMUNICATION_H
 
 #include <stdint.h>
+#include <unistd.h>
 #include "types.h"
 #include "request.h"
 

@@ -14,6 +14,7 @@
 #include "communication.h"
 #include "request.h"
 #include "tadmor.h"
+#include <util.h>
 
 #define PATH_MAX 4096
 
@@ -91,7 +92,6 @@ static void send_create(int fd, options *opt){
     }
 }
 
-
 // Recevoir une réponse
 static void receive_reply(int rep_fd, uint16_t opcode) {
     uint16_t anstype;
@@ -101,15 +101,26 @@ static void receive_reply(int rep_fd, uint16_t opcode) {
 
     r = read_all(rep_fd, &anstype, sizeof(anstype));
     if (r <= 0) { 
-        perror("type lecture reponse"); 
+        //perror("type lecture reponse"); 
         exit(1); 
     }
     anstype = be16toh(anstype);
 
     if(anstype == 0x4552) { // ER
-        fprintf(stderr, "Erreur reçue du démon\n");
+        //recup la longuer
+        if(read_all(rep_fd, &len_be, 4) ==4){
+            uint32_t len = be32toh(len_be);
+            char *err = malloc(len+1);
+            if(len > 0){
+                read_all(rep_fd, err, len);
+            }
+            err[len] = '\0';
+            fprintf(stderr, "%s", err); 
+            free(err);
+        }
         exit(1); 
     }
+    
     // on regarde si c'est une réponse spéciale pour TIMES_EXITCODES
     if (opcode == 0x5458) {
         read_all(rep_fd, &count_be, 4);
@@ -128,9 +139,69 @@ static void receive_reply(int rep_fd, uint16_t opcode) {
             struct tm tm;
             localtime_r(&t, &tm);
 
-            char buf[64];
-            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm);
-            printf("%s %d\n", buf, exitcode);
+            char buf[64]; 
+            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm); 
+            // printf("%s %d\n", buf, exitcode); 
+            int n =snprintf(NULL, 0, "%s %d\n", buf, exitcode); 
+            char *out = malloc(n + 1); 
+            snprintf(out, n + 1, "%s %d\n", buf, exitcode); 
+            write(STDOUT_FILENO, out, n); 
+            free(out);
+        }
+        return;
+    }
+
+    if(opcode == 0x4c53){ //list
+        uint32_t num_tasks_be;
+        //apres le OK on lit le nb de taches
+        if(read_all(rep_fd, &num_tasks_be, 4) != 4)return;
+        uint32_t num_tasks = be32toh(num_tasks_be);
+
+        for(uint32_t i=0; i<num_tasks; i++){
+            uint64_t id, mins;
+            uint32_t hours;
+            uint8_t days;
+             
+            if(read_all(rep_fd, &id, 8) != 8) break;
+            id = be64toh(id);
+            if(read_all(rep_fd, &mins, 8) != 8) break;
+            mins = be64toh(mins);
+            if(read_all(rep_fd, &hours, 4) != 4) break;
+            hours = be32toh(hours);
+            if(read_all(rep_fd, &days, 1) != 1) break;
+             
+            char id_str[32];
+            int n = snprintf(id_str, sizeof(id_str), "%lu: ", id);
+            write(STDOUT_FILENO, id_str, n);
+            
+            print_timing_value(mins, 60);
+            write(STDOUT_FILENO, " ", 1);
+            print_timing_value((uint64_t)hours, 24);
+            write(STDOUT_FILENO, " ", 1);
+            print_timing_value((uint64_t)days, 7);
+            write(STDOUT_FILENO, " ", 1);
+                          
+            uint16_t type;
+            read_all(rep_fd, &type, 2);
+            type = be16toh(type); 
+            uint32_t argc;
+            read_all(rep_fd, &argc, 4);
+            argc = be32toh(argc);
+             
+            if(type == 0x5351){ //sequence
+                for(uint32_t i=0; i<argc; i++){
+                    uint16_t st; uint32_t sc;
+                    if(read_all(rep_fd, &st, 2) != 2) exit(1);
+                    st = be16toh(st);
+                    if(read_all(rep_fd, &sc, 4) != 4) exit(1);
+                    sc = be32toh(sc);
+                    read_print_cmd(rep_fd, st, sc);
+                    if(i< argc-1) write(STDOUT_FILENO, " ; ", 3);
+                }
+            }else{
+                read_print_cmd(rep_fd, type, argc);
+            }
+            write(STDOUT_FILENO, "\n", 1);
         }
         return;
     }
@@ -140,6 +211,7 @@ static void receive_reply(int rep_fd, uint16_t opcode) {
         perror("longueur reponse lecture"); 
         exit(1); 
     }
+
     uint32_t len = be32toh(len_be);
 
     char *buffer = malloc(len + 1);
@@ -154,9 +226,9 @@ static void receive_reply(int rep_fd, uint16_t opcode) {
         free(buffer); 
         exit(1); 
     }
-
-    buffer[len] = '\0';
-    printf("%s", buffer);
+    
+    //buffer[len] = '\0';
+    fwrite(buffer, 1, len, stdout);
     free(buffer);
 }
 
@@ -237,6 +309,7 @@ options parse_args(int argc, char **argv){
 }
 
 int main(int argc, char *argv[]) {
+    setbuf(stdout, NULL); // Désactiver le buffer stdout pour éviter les désynchronisations printf/write
     options opt =parse_args(argc, argv);
 
     char *pipes_dir=opt.pipes_dir;
@@ -281,5 +354,6 @@ int main(int argc, char *argv[]) {
 
     close(req_fd);
     close(rep_fd);
+    free(opt.pipes_dir);
     return 0;
 }

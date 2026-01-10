@@ -507,6 +507,12 @@ void execute(uint16_t opcode, uint64_t task_id){
 				}
 				break;
 		}
+
+    //si handler a pas fermé request-pipes on ferme pour pas bloquer le client
+    if(pipes && pipes->reply_fd != -1){
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+    }
 }
 
 int main(int argc, char *argv[]){
@@ -551,6 +557,13 @@ int main(int argc, char *argv[]){
 		if(r == 1){
 			execute(request.opcode, request.task_id); //exécution de la requête
 		}
+        else if(r == -1){
+            //si erreur de leture on ferme le tube
+            if(pipes->reply_fd != -1){
+                close(pipes->reply_fd);
+                pipes->reply_fd = -1;
+            }
+        }
 
 		
 		//pour chaque task chargée

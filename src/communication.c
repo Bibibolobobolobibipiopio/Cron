@@ -271,11 +271,15 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
     
     if(w < 0){
         perror("erreur lors de l'écriture de l'anstype\n");
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
         return -1;
     }
     
     if((size_t)w != sizeof(anstype_be)){
         fprintf (stderr, "erreur : écriture incomplète de l'anstype\n");
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
         return -1;
     }
 
@@ -290,6 +294,8 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
         
         if(w2 < 0){
             perror("erreur lors de l'écriture des données\n");
+            close(pipes->reply_fd);
+            pipes->reply_fd = -1;
             return -1;
         }
     }

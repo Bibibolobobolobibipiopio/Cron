@@ -1,11 +1,13 @@
 #include "../include/util.h"
 #include <ctype.h>
 #include <string.h>
-#include <util.h>
+#include <communication.h>
 #include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <fcntl.h>
+#include <endian.h>
+#include <stdio.h>
 
 bool is_number(const char *s){
     if(!s || *s=='\0') return false;
@@ -123,3 +125,85 @@ int read_uint16_be(const char *path, uint16_t *out){
 
 //     return task;
 // }
+void print_timing_value(uint64_t map, int max_val){
+    uint64_t full_mask = 0;
+    for(int i=0; i<max_val; i++){
+        full_mask |= (1ULL << i);
+    }
+    
+    if((map & full_mask) == full_mask){
+        printf("*");
+        return;
+    }
+    
+    if((map & full_mask) == 0){
+        printf("-");
+        return;
+    }
+
+    int first = 1;
+    int start = -1;
+    
+    for(int i = 0; i <= max_val; i++){
+        int is_set = (i<max_val) && (map&(1ULL << i));
+        
+        if(is_set){
+            if (start == -1) start = i;
+        }else{
+            if(start != -1){
+                int end = i - 1;
+                if(!first) printf(",");
+                if(start == end) printf("%d", start);
+                else printf("%d-%d", start, end);
+                first = 0;
+                start = -1;
+            }
+        }
+    }
+}
+
+void read_print_cmd(int fd, uint16_t type, uint32_t argc) {
+    if(type == 0x5349){ //SIMPLE
+        for(uint32_t i=0; i<argc; i++){
+            uint32_t len_be;
+            if(read_all(fd, &len_be, 4) != 4){
+                perror("read len");
+                exit(EXIT_FAILURE);
+            }
+            uint32_t len = be32toh(len_be);
+            char *arg = malloc(len+1);
+            if(!arg){
+                perror("malloc");
+                exit(EXIT_FAILURE);
+            }
+            if(read_all(fd, arg, len) != len){ 
+                perror("read arg"); 
+                free(arg); 
+                exit(EXIT_FAILURE); 
+            }
+            arg[len] = '\0';
+            //printf("%s", arg);
+            write(STDOUT_FILENO, arg, len);
+            free(arg);
+            if(i < argc-1) printf(" ");
+        }
+    }else if(type == 0x5351){ //SEQUENCE
+        printf("( ");
+        for(uint32_t i=0; i<argc; i++){
+            uint16_t st; uint32_t sc;
+            if(read_all(fd, &st, 2) != 2){
+                perror("read type");
+                exit(EXIT_FAILURE);
+            }
+            st = be16toh(st);
+            if(read_all(fd, &sc, 4) != 4){
+                perror("read count");
+                exit(EXIT_FAILURE);
+            }
+            sc = be32toh(sc);
+            read_print_cmd(fd, st, sc);
+            if(i < argc-1) printf(" ; ");
+        }
+        printf(" )");
+    }
+}
