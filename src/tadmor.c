@@ -66,6 +66,31 @@ static void send_request(int req_fd, uint16_t opcode, uint64_t task_id) {
     }
 }
 
+//creer un commande simple -c
+static void send_create(int fd, options *opt){
+    //le timing
+    uint64_t min_be = htobe64(opt->timing.minutes);
+    write_all(fd, &min_be, 8);
+    
+    uint32_t hrs_be = htobe32(opt->timing.hours);
+    write_all(fd, &hrs_be, 4);
+    
+    write_all(fd, &opt->timing.daysofweek, 1);
+
+    uint16_t type = htobe16(0x5349); 
+    write_all(fd, &type, 2);
+
+    uint32_t argc_be = htobe32(opt->cmd_argc);
+    write_all(fd, &argc_be, 4);
+
+    for(int i = 0; i < opt->cmd_argc; i++){
+        uint32_t len = strlen(opt->cmd_argv[i]);
+        uint32_t len_be = htobe32(len);
+        write_all(fd, &len_be, 4);
+        write_all(fd, opt->cmd_argv[i], len);
+    }
+}
+
 
 // Recevoir une réponse
 static void receive_reply(int rep_fd, uint16_t opcode) {
@@ -157,7 +182,12 @@ options parse_args(int argc, char **argv){
     opt.pipes_dir = malloc(PATH_MAX);
     snprintf(opt.pipes_dir, PATH_MAX, "/tmp/%s/erraid/pipes", usr); //chjemin par défaut
 
-    while((op = getopt(argc, argv,"lx:o:e:p:q"))!= -1){
+    //valeurs par defaut
+    opt.timing.minutes = 0; 
+    opt.timing.hours = 0;
+    opt.timing.daysofweek = 0;
+
+    while((op = getopt(argc, argv,"lx:o:e:p:qcm:H:d:"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
@@ -181,10 +211,28 @@ options parse_args(int argc, char **argv){
             case 'q': 
                 opt.terminate = 1; 
                 break; 
+            case 'c':
+                opt.create = 1;
+                break;
+            case 'm':
+                opt.timing.minutes = strtoull(optarg, NULL, 0); //converti en unsgined long
+                break;
+            case 'H':
+                opt.timing.hours = (uint32_t)strtoull(optarg, NULL, 0);
+                break;
+            case 'd':
+                opt.timing.daysofweek = (uint8_t)strtoull(optarg, NULL, 0);
+                break;
             default: 
                 exit(EXIT_FAILURE);
         }
     }
+    
+    if(opt.create && optind<argc){ //s'il reste des opts apres avoir traitees celles de timing
+        opt.cmd_argc = argc-optind; //on calcule le nb d'args
+        opt.cmd_argv = &argv[optind]; //on se place sur la prochaine cmd
+    }
+    
     return opt;
 }
 
@@ -207,6 +255,8 @@ int main(int argc, char *argv[]) {
         opcode = 0x5458; // TIMES_EXITCODES
     } else if (opt.terminate) {
         opcode = 0x4b49; // TERMINATE
+    }else if(opt.create){
+        opcode = 0x4352; // CREATE
     } else {
         usage(argv[0]);
     }
@@ -224,6 +274,9 @@ int main(int argc, char *argv[]) {
     int rep_fd = open_pipe_client(rep_path, O_RDONLY);
 
     send_request(req_fd, opcode, id);
+    if(opcode ==0x4352){
+        send_create(req_fd, &opt);
+    }
     receive_reply(rep_fd, opcode);
 
     close(req_fd);

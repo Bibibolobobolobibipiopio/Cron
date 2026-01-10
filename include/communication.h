@@ -20,6 +20,7 @@ void free_pipes(communication_pipes *pipes);
 
 int read_request(communication_pipes *pipes, request_t *request);
 int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len); //args qui correspondent au protocole
+void send_reply_with_length(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len);
 
 void signal_handlers(void);
 ssize_t read_all(int fd, void *buf, size_t len);
