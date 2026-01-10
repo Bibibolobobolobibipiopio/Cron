@@ -259,7 +259,7 @@ options parse_args(int argc, char **argv){
     opt.timing.hours = 0;
     opt.timing.daysofweek = 0;
 
-    while((op = getopt(argc, argv,"lx:o:e:p:qcm:H:d:"))!= -1){
+    while((op = getopt(argc, argv,"+lx:o:e:p:qcm:H:d:s"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
