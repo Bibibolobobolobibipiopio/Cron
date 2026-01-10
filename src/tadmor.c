@@ -9,10 +9,12 @@
 #include <pwd.h>
 #include <unistd.h>
 #include <errno.h>
+#include <time.h>
 
 #include "communication.h"
 #include "request.h"
 #include "tadmor.h"
+#include <util.h>
 
 #define PATH_MAX 4096
 
@@ -65,23 +67,143 @@ static void send_request(int req_fd, uint16_t opcode, uint64_t task_id) {
     }
 }
 
+//creer un commande simple -c
+static void send_create(int fd, options *opt){
+    //le timing
+    uint64_t min_be = htobe64(opt->timing.minutes);
+    write_all(fd, &min_be, 8);
+    
+    uint32_t hrs_be = htobe32(opt->timing.hours);
+    write_all(fd, &hrs_be, 4);
+    
+    write_all(fd, &opt->timing.daysofweek, 1);
+
+    uint16_t type = htobe16(0x5349); 
+    write_all(fd, &type, 2);
+
+    uint32_t argc_be = htobe32(opt->cmd_argc);
+    write_all(fd, &argc_be, 4);
+
+    for(int i = 0; i < opt->cmd_argc; i++){
+        uint32_t len = strlen(opt->cmd_argv[i]);
+        uint32_t len_be = htobe32(len);
+        write_all(fd, &len_be, 4);
+        write_all(fd, opt->cmd_argv[i], len);
+    }
+}
 
 // Recevoir une réponse
-static void receive_reply(int rep_fd) {
+static void receive_reply(int rep_fd, uint16_t opcode) {
     uint16_t anstype;
     uint32_t len_be;
+    uint32_t count_be;
     ssize_t r;
 
     r = read_all(rep_fd, &anstype, sizeof(anstype));
     if (r <= 0) { 
-        perror("type lecture reponse"); 
+        //perror("type lecture reponse"); 
         exit(1); 
     }
     anstype = be16toh(anstype);
 
     if(anstype == 0x4552) { // ER
-        fprintf(stderr, "Erreur reçue du démon\n");
+        //recup la longuer
+        if(read_all(rep_fd, &len_be, 4) ==4){
+            uint32_t len = be32toh(len_be);
+            char *err = malloc(len+1);
+            if(len > 0){
+                read_all(rep_fd, err, len);
+            }
+            err[len] = '\0';
+            fprintf(stderr, "%s", err); 
+            free(err);
+        }
         exit(1); 
+    }
+    
+    // on regarde si c'est une réponse spéciale pour TIMES_EXITCODES
+    if (opcode == 0x5458) {
+        read_all(rep_fd, &count_be, 4);
+        uint32_t count = be32toh(count_be);
+
+        for (uint32_t i = 0; i < count; i++) {
+            uint64_t time_be;
+            uint16_t exit_be;
+
+            read_all(rep_fd, &time_be, 8);
+            read_all(rep_fd, &exit_be, 2);
+
+            time_t t = be64toh(time_be);
+            int exitcode = be16toh(exit_be);
+
+            struct tm tm;
+            localtime_r(&t, &tm);
+
+            char buf[64]; 
+            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm); 
+            // printf("%s %d\n", buf, exitcode); 
+            int n =snprintf(NULL, 0, "%s %d\n", buf, exitcode); 
+            char *out = malloc(n + 1); 
+            snprintf(out, n + 1, "%s %d\n", buf, exitcode); 
+            write(STDOUT_FILENO, out, n); 
+            free(out);
+        }
+        return;
+    }
+
+    if(opcode == 0x4c53){ //list
+        uint32_t num_tasks_be;
+        //apres le OK on lit le nb de taches
+        if(read_all(rep_fd, &num_tasks_be, 4) != 4)return;
+        uint32_t num_tasks = be32toh(num_tasks_be);
+
+        for(uint32_t i=0; i<num_tasks; i++){
+            uint64_t id, mins;
+            uint32_t hours;
+            uint8_t days;
+             
+            if(read_all(rep_fd, &id, 8) != 8) break;
+            id = be64toh(id);
+            if(read_all(rep_fd, &mins, 8) != 8) break;
+            mins = be64toh(mins);
+            if(read_all(rep_fd, &hours, 4) != 4) break;
+            hours = be32toh(hours);
+            if(read_all(rep_fd, &days, 1) != 1) break;
+             
+            char id_str[32];
+            int n = snprintf(id_str, sizeof(id_str), "%lu: ", id);
+            write(STDOUT_FILENO, id_str, n);
+            
+            print_timing_value(mins, 60);
+            write(STDOUT_FILENO, " ", 1);
+            print_timing_value((uint64_t)hours, 24);
+            write(STDOUT_FILENO, " ", 1);
+            print_timing_value((uint64_t)days, 7);
+            write(STDOUT_FILENO, " ", 1);
+                          
+            uint16_t type;
+            read_all(rep_fd, &type, 2);
+            type = be16toh(type); 
+            uint32_t argc;
+            read_all(rep_fd, &argc, 4);
+            argc = be32toh(argc);
+             
+            if(type == 0x5351){ //sequence
+                for(uint32_t i=0; i<argc; i++){
+                    uint16_t st; uint32_t sc;
+                    if(read_all(rep_fd, &st, 2) != 2) exit(1);
+                    st = be16toh(st);
+                    if(read_all(rep_fd, &sc, 4) != 4) exit(1);
+                    sc = be32toh(sc);
+                    read_print_cmd(rep_fd, st, sc);
+                    if(i< argc-1) write(STDOUT_FILENO, " ; ", 3);
+                }
+            }else{
+                read_print_cmd(rep_fd, type, argc);
+            }
+            write(STDOUT_FILENO, "\n", 1);
+        }
+        return;
     }
 
     r = read_all(rep_fd, &len_be, sizeof(len_be));
@@ -89,6 +211,7 @@ static void receive_reply(int rep_fd) {
         perror("longueur reponse lecture"); 
         exit(1); 
     }
+
     uint32_t len = be32toh(len_be);
 
     char *buffer = malloc(len + 1);
@@ -103,9 +226,9 @@ static void receive_reply(int rep_fd) {
         free(buffer); 
         exit(1); 
     }
-
-    buffer[len] = '\0';
-    printf("%s", buffer);
+    
+    //buffer[len] = '\0';
+    fwrite(buffer, 1, len, stdout);
     free(buffer);
 }
 
@@ -131,7 +254,12 @@ options parse_args(int argc, char **argv){
     opt.pipes_dir = malloc(PATH_MAX);
     snprintf(opt.pipes_dir, PATH_MAX, "/tmp/%s/erraid/pipes", usr); //chjemin par défaut
 
-    while((op = getopt(argc, argv,"lx:o:e:p:q"))!= -1){
+    //valeurs par defaut
+    opt.timing.minutes = 0; 
+    opt.timing.hours = 0;
+    opt.timing.daysofweek = 0;
+
+    while((op = getopt(argc, argv,"+lx:o:e:p:qcm:H:d:s"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
@@ -155,14 +283,33 @@ options parse_args(int argc, char **argv){
             case 'q': 
                 opt.terminate = 1; 
                 break; 
+            case 'c':
+                opt.create = 1;
+                break;
+            case 'm':
+                opt.timing.minutes = strtoull(optarg, NULL, 0); //converti en unsgined long
+                break;
+            case 'H':
+                opt.timing.hours = (uint32_t)strtoull(optarg, NULL, 0);
+                break;
+            case 'd':
+                opt.timing.daysofweek = (uint8_t)strtoull(optarg, NULL, 0);
+                break;
             default: 
                 exit(EXIT_FAILURE);
         }
     }
+    
+    if(opt.create && optind<argc){ //s'il reste des opts apres avoir traitees celles de timing
+        opt.cmd_argc = argc-optind; //on calcule le nb d'args
+        opt.cmd_argv = &argv[optind]; //on se place sur la prochaine cmd
+    }
+    
     return opt;
 }
 
 int main(int argc, char *argv[]) {
+    setbuf(stdout, NULL); // Désactiver le buffer stdout pour éviter les désynchronisations printf/write
     options opt =parse_args(argc, argv);
 
     char *pipes_dir=opt.pipes_dir;
@@ -181,6 +328,8 @@ int main(int argc, char *argv[]) {
         opcode = 0x5458; // TIMES_EXITCODES
     } else if (opt.terminate) {
         opcode = 0x4b49; // TERMINATE
+    }else if(opt.create){
+        opcode = 0x4352; // CREATE
     } else {
         usage(argv[0]);
     }
@@ -198,9 +347,13 @@ int main(int argc, char *argv[]) {
     int rep_fd = open_pipe_client(rep_path, O_RDONLY);
 
     send_request(req_fd, opcode, id);
-    receive_reply(rep_fd);
+    if(opcode ==0x4352){
+        send_create(req_fd, &opt);
+    }
+    receive_reply(rep_fd, opcode);
 
     close(req_fd);
     close(rep_fd);
+    free(opt.pipes_dir);
     return 0;
 }
