@@ -2,6 +2,7 @@
 #define TADMOR_H
 
 #include <stdint.h>
+#include <types.h>
 
 typedef struct {
     int list; //-l
@@ -9,6 +10,13 @@ typedef struct {
     int stdout; //-o  
     int stderr; //-e
     int terminate; //-q
+    int create; //-c
+
+    timing_type timing;
+    
+    char **cmd_argv; //la cmd et ses args
+    int cmd_argc; //nb d'elem dans la cmd
+
     uint64_t taskid;
     char *pipes_dir;
 }options;
