@@ -553,7 +553,6 @@ int main(int argc, char *argv[]){
 		struct tm *current = localtime(&now);
 		request_t request;
 		int r = read_request(pipes, &request); //lecture requête depuis le tube de requêtes
-
 		if(r == 1){
 			execute(request.opcode, request.task_id); //exécution de la requête
 		}
