@@ -117,7 +117,7 @@ static void usage(const char *prog) {
     fprintf(stderr, "  %s -e <task_id>\n", prog);
     fprintf(stderr, "  %s -x <task_id>\n", prog);
     fprintf(stderr, "  %s -q <task_id>\n", prog);
-    fprintf(stderr, "  %s -p <dir> [other opts] \n", prog);
+    fprintf(stderr, "  %s -P <dir> [other opts] \n", prog);
     exit(EXIT_FAILURE);
 }
 
@@ -131,7 +131,7 @@ options parse_args(int argc, char **argv){
     opt.pipes_dir = malloc(PATH_MAX);
     snprintf(opt.pipes_dir, PATH_MAX, "/tmp/%s/erraid/pipes", usr); //chjemin par défaut
 
-    while((op = getopt(argc, argv,"lx:o:e:p:q"))!= -1){
+    while((op = getopt(argc, argv,"lx:o:e:P:q"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
@@ -148,7 +148,7 @@ options parse_args(int argc, char **argv){
                 opt.stderr = 1; 
                 opt.taskid = strtoull(optarg, NULL, 10); 
                 break;
-            case 'p': 
+            case 'P': 
                 free(opt.pipes_dir);
                 opt.pipes_dir = strdup(optarg); 
                 break;
