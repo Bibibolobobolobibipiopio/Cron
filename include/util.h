@@ -15,6 +15,7 @@ int load_all_tasks(void);
 void cooldown(void);
 int comparer_string (const void *string1, const void *string2);
 int read_uint16_be(const char *path, uint16_t *out);
+void add_task(const task_type *t);
 
 // tasks_list *create_tasks_list(void);
 // void free_tasks_list(tasks_list *list);

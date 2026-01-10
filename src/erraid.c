@@ -301,7 +301,62 @@ void list(void) {
     free(buffer);
 }
 void create(void){
-	printf("CREATE\n");
+	//variables pour stocker les données lues en big endian dans le tube
+	uint64_t min_be;
+    uint32_t hrs_be;
+    uint8_t days;
+    uint16_t type_be;
+    uint32_t argc_be; 
+    
+    //on lit les parametres envoyés par le client
+    if(read_all(pipes->request_fd, &min_be, 8)!=8) return;
+    if(read_all(pipes->request_fd, &hrs_be, 4)!=4) return;
+    if(read_all(pipes->request_fd, &days, 1)!=1) return;
+    if(read_all(pipes->request_fd, &type_be, 2)!=2) return;
+    if(read_all(pipes->request_fd, &argc_be, 4)!=4) return;
+
+    uint32_t argc = be32toh(argc_be);
+    char **argv = malloc(sizeof(char*)*argc);
+    
+    for(uint32_t i=0; i<argc; i++){
+        uint32_t len_be; //pour stocker la taille de l'argument lu
+        if(read_all(pipes->request_fd, &len_be, 4) != 4) return;
+        uint32_t len=be32toh(len_be);
+        
+		//on alloue la mémoire puis on lit l'arg
+        argv[i]=malloc(len+1); 
+        if(read_all(pipes->request_fd, argv[i], len)!=len) return;
+        argv[i][len]='\0';
+    }
+
+    //on trouve un indice libre
+    uint64_t new_id = 0;
+    for(size_t i=0; i<tasks_count; i++){
+        if(tasks[i].id >= new_id){
+			new_id = tasks[i].id+1;
+		}
+    }
+
+    //on initialise tous les champs de la tahce
+    task_type t;
+    t.id = new_id;
+    t.timing.minutes = be64toh(min_be);
+    t.timing.hours = be32toh(hrs_be);
+    t.timing.daysofweek = days;
+    t.cmd.type = be16toh(type_be);
+    t.cmd.argc = argc;
+    t.cmd.argv = argv;
+    t.cmd.sous_commandes = NULL;
+    t.times_exitcodes_path = NULL;
+
+    add_task(&t); //on l'ajoute au tableau tasks
+
+    //la reponse au client
+    char msg[64];
+    snprintf(msg, sizeof(msg), "%lu", new_id);
+    send_reply_with_length(pipes, 0x4f4b, msg, strlen(msg)); //on envoie OK
+
+    printf("Tâche %lu créée\n", new_id);
 }
 
 void combine(void){

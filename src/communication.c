@@ -226,6 +226,10 @@ ssize_t read_all(int fd, void *buf, size_t len){
         ssize_t w = read(fd, p, left);
         if(w<0){
             if(errno == EINTR) continue; //si on est interrompu par un signal
+            if(errno == EAGAIN || errno == EWOULDBLOCK){
+                usleep(1000); //on attend 1ms au leu d'echouer direct
+                continue;
+            }
             return -1;
         }
         if(w==0) break; //fin de fichier
