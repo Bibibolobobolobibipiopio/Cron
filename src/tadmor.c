@@ -259,7 +259,7 @@ options parse_args(int argc, char **argv){
     opt.timing.hours = 0;
     opt.timing.daysofweek = 0;
 
-    while((op = getopt(argc, argv,"+lx:o:e:p:qcm:H:d:s"))!= -1){
+    while((op = getopt(argc, argv,"+lx:o:e:p:qcm:H:d:sr"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
@@ -285,6 +285,9 @@ options parse_args(int argc, char **argv){
                 break; 
             case 'c':
                 opt.create = 1;
+                break;
+            case 'r':
+                opt.remove = 1;
                 break;
             case 's':
                 opt.combine = 1;
@@ -341,6 +344,8 @@ int main(int argc, char *argv[]) {
         opcode = 0x4b49; // TERMINATE
     } else if(opt.create){
         opcode = 0x4352; // CREATE
+    } else if(opt.remove){
+        opcode = 0x524d; // REMOVE
     } else if(opt.combine){
         opcode = 0x4342; // COMBINE
     } else {
