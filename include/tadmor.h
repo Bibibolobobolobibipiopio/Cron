@@ -11,7 +11,7 @@ typedef struct {
     int stderr; //-e
     int terminate; //-q
     int create; //-c
-
+    int remove; //-r
     timing_type timing;
     
     char **cmd_argv; //la cmd et ses args

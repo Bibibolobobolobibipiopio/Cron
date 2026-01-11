@@ -362,11 +362,60 @@ void create(void){
 void combine(void){
 	printf("COMBINE\n");
 }
+void free_command(command_type *cmd){
+    if(cmd->type == 0x5349){ // simple
+        if(cmd->argv){
+            for(uint32_t i = 0; i < cmd->argc; i++) free(cmd->argv[i]);
+            free(cmd->argv);
+        }
+    } else if(cmd->type == 0x5351){ // sequence
+        for(uint32_t i = 0; i < cmd->argc; i++){
+            free_command(&cmd->sous_commandes[i]);
+        }
+        free(cmd->sous_commandes);
+    }
+}
 
 void remove_task(uint64_t task_id){
-	//printf("Suppression de la tâche\n", task_id);
-	printf("REMOVE_TASK\n");
+    size_t i;
+    int found = 0;
+
+    for(i = 0; i < tasks_count; i++){
+        if(tasks[i].id == task_id){
+            found = 1;
+            break;
+        }
+    }
+
+    if(!found){
+        uint16_t anstype = htobe16(0x4552); // ER
+        uint16_t errcode = htobe16(0x4e46); // NF
+        write_all(pipes->reply_fd, &anstype, sizeof(anstype));
+        write_all(pipes->reply_fd, &errcode, sizeof(errcode));
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        return;
+    }
+
+    // libération mémoire récursive
+    free_command(&tasks[i].cmd);
+
+    // Supprimer la tâche du tableau
+    if(i != tasks_count - 1){
+        memmove(&tasks[i], &tasks[i+1], (tasks_count - i - 1) * sizeof(task_type));
+    }
+    tasks_count--;
+
+    // réponse OK
+    uint16_t anstype = htobe16(0x4f4b); // OK
+    write_all(pipes->reply_fd, &anstype, sizeof(anstype));
+    close(pipes->reply_fd);
+    pipes->reply_fd = -1;
+
+    printf("Tâche %lu supprimée\n", task_id);
 }
+
+
 
 void times_exitcodes(uint64_t task_id){
 	printf("TIMES_EXITCODES\n");
