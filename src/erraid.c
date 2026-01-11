@@ -18,20 +18,32 @@
 #include <communication.h>
 
 static char *run_dir = NULL; //répertoire d'exécution qui sert à construire le chemin des tubes
+static char *pipes_dir = NULL;
+static int foreground = 0; // pour -F
 static communication_pipes *pipes = NULL;
 
-char *default_dir(){
-    static char path[256];
+
+static const char *get_user_name(void){
     const char *user = getenv("USER");
-    
-    if(user == NULL){
-        struct passwd *pw = getpwuid(getuid());
-        user =pw->pw_name;
-    }
-    
-    snprintf(path, sizeof(path), "/tmp/%s/erraid/pipes", user);
+    if(user){
+		return user;
+	}
+    struct passwd *pw = getpwuid(getuid());
+    return pw ? pw->pw_name : "unknown";
+}
+
+char *default_run_dir(void){
+    static char path[256];
+    snprintf(path, sizeof(path), "/tmp/%s/erraid", get_user_name());
     return path;
 }
+
+char *default_pipes_dir(const char *run_dir){
+    static char path[256];
+    snprintf(path, sizeof(path), "%s/pipes", run_dir);
+    return path;
+}
+
 
 
 //fonction pour lire le fichier timing
@@ -534,22 +546,41 @@ void execute(uint16_t opcode, uint64_t task_id){
 
 int main(int argc, char *argv[]){
 	int opt; 
-	while((opt = getopt(argc, argv, "r:")) != -1){  
-		if(opt == 'r'){ //r : répertoire d'exécution
-			run_dir = strdup(optarg);
+	while((opt = getopt(argc, argv,"FR:P:")) != -1){  
+		switch(opt){
+		case 'F':
+			foreground=1;
+			break;
+		case 'R':
+			run_dir=strdup(optarg);
+			break;
+		case 'P':
+			pipes_dir=strdup(optarg); 
+		default:
+			exit(FAILURE); 
 		}
 	}
+
+	if(!run_dir){
+    	run_dir = strdup(default_run_dir());
+	}
+
+	if(!pipes_dir){
+    	pipes_dir = strdup(default_pipes_dir(run_dir));
+	}
+
+	//créer le répertoire run_dir si besoin (mkdir -p)
+	create_dir(run_dir);     
+	if(chdir(run_dir) < 0){
+   		perror("chdir(run_dir)");
+    	exit(EXIT_FAILURE);
+	}
+
+
 	//char *pipes_dir = default_dir();
 	//printf("chemin pipes: %s\n", pipes_dir);
 	//initialiser la communication
 	//pipes = init_pipes("./pipes");
-	char pipe_path[256];
-	if(run_dir){
-		snprintf(pipe_path, sizeof(pipe_path), "%s/pipes", run_dir);
-	}else{
-		snprintf(pipe_path, sizeof(pipe_path), "%s", default_dir());
-	}
-
 	pipes = init_pipes(pipe_path);
 
 	if(!pipes){
