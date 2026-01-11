@@ -360,7 +360,102 @@ void create(void){
 }
 
 void combine(void){
-	printf("COMBINE\n");
+	// on lit timing
+	uint64_t min_be;
+	uint32_t hrs_be;
+	uint8_t days;
+	if(read_all(pipes->request_fd, &min_be, 8)!=8){
+		fprintf(stderr, "lecture minutes combine\n");
+		return;
+	}
+	if(read_all(pipes->request_fd, &hrs_be, 4)!=4) {
+		fprintf(stderr, "lecture heures combine\n");
+		return;
+	}
+	if(read_all(pipes->request_fd, &days, 1)!=1) {
+		fprintf(stderr, "lecture jours combine\n");
+		return;
+	}
+
+	//on lit le nombre de tâches
+	uint32_t n_be;
+	if(read_all(pipes->request_fd, &n_be, 4)!=4) {
+		fprintf(stderr, "lecture nombre de tâches combine\n");
+		return;
+	}
+	uint32_t n = be32toh(n_be);
+	if(n == 0) {
+		fprintf(stderr, "aucun ID combine\n");
+		return;
+	}
+
+	//on lit les id des tâches
+	uint64_t *taskids = malloc(sizeof(uint64_t)*n);
+	if(!taskids) {
+		fprintf(stderr, "malloc taskids combine\n");
+		return;
+	}
+	for(uint32_t i=0; i<n; i++){
+		uint64_t tid_be;
+		if(read_all(pipes->request_fd, &tid_be, 8)!=8) {
+			fprintf(stderr, "lecture taskid combine %u\n", i);
+			free(taskids);
+			return;
+		}
+		taskids[i] = be64toh(tid_be);
+	}
+
+	//tab sous-commandes
+	command_type *subs = malloc(sizeof(command_type)*n);
+	if(!subs) {
+		fprintf(stderr, "malloc sous commandes combien\n");
+		free(taskids);
+		return;
+	}
+	for(uint32_t i=0; i<n; i++){
+		size_t found = 0;
+		for(found=0; found<tasks_count; found++){
+			if(tasks[found].id == taskids[i]) break;
+		}
+		if(found == tasks_count){
+			fprintf(stderr, "id introuvable combine\n", taskids[i]);
+			free(taskids);
+			free(subs);
+			return;
+		}
+		subs[i] = tasks[found].cmd;
+	}
+	//creer nouvelle commande sequentielle
+	command_type cmd;
+	cmd.type = 0x5351; //TYPE_SQ
+	cmd.argc = n;
+	cmd.sous_commandes = subs;
+	cmd.argv = NULL;
+	//trouver id disponible
+	uint64_t new_id = 0;
+	for(size_t i=0; i<tasks_count; i++){
+		if(tasks[i].id >= new_id){
+			new_id = tasks[i].id+1;
+		}
+	}
+	//initialiser les champs de la task
+	task_type t;
+	t.id = new_id;
+	t.timing.minutes = be64toh(min_be);
+	t.timing.hours = be32toh(hrs_be);
+	t.timing.daysofweek = days;
+	t.cmd = cmd;
+	t.times_exitcodes_path = NULL;
+
+	add_task(&t);
+
+	char msg[64];
+	snprintf(msg, sizeof(msg), "%lu", new_id);
+	send_reply_with_length(pipes, 0x4f4b, msg, strlen(msg));
+
+	printf("Tâche séquentielle %lu créée\n", new_id);
+
+	free(taskids);
 }
 
 void remove_task(uint64_t task_id){
@@ -544,6 +639,11 @@ int main(int argc, char *argv[]){
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
+	printf("ID tâches chargées : ");
+	for(size_t i=0; i<tasks_count; i++){
+		printf("%lu ", tasks[i].id);
+	}
+	printf("\n");
 
 	//list();
 
