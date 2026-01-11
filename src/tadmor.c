@@ -259,7 +259,7 @@ options parse_args(int argc, char **argv){
     opt.timing.hours = 0;
     opt.timing.daysofweek = 0;
 
-    while((op = getopt(argc, argv,"lx:o:e:p:qcm:H:d:r"))!= -1){
+    while((op = getopt(argc, argv,"+lx:o:e:p:qcm:H:d:sr"))!= -1){
         switch(op){
             case 'l': 
                 opt.list = 1; 
@@ -289,6 +289,9 @@ options parse_args(int argc, char **argv){
             case 'r':
                 opt.remove = 1;
                 break;
+            case 's':
+                opt.combine = 1;
+                break;
             case 'm':
                 opt.timing.minutes = strtoull(optarg, NULL, 0); //converti en unsgined long
                 break;
@@ -307,7 +310,15 @@ options parse_args(int argc, char **argv){
         opt.cmd_argc = argc-optind; //on calcule le nb d'args
         opt.cmd_argv = &argv[optind]; //on se place sur la prochaine cmd
     }
-    
+
+    if(opt.combine && optind<argc){ //si c'est option -s
+        opt.combine_argc = argc-optind; //combien d'args apres -s
+        opt.combine_taskids = malloc(sizeof(uint64_t)*opt.combine_argc);
+        for(int i=0; i<opt.combine_argc; i++){ //tab pour les ids
+            opt.combine_taskids[i] = strtoull(argv[optind+i], NULL, 10);
+        }
+    }
+
     return opt;
 }
 
@@ -331,10 +342,12 @@ int main(int argc, char *argv[]) {
         opcode = 0x5458; // TIMES_EXITCODES
     } else if (opt.terminate) {
         opcode = 0x4b49; // TERMINATE
-    }else if(opt.create){
+    } else if(opt.create){
         opcode = 0x4352; // CREATE
     } else if(opt.remove){
         opcode = 0x524d; // REMOVE
+    } else if(opt.combine){
+        opcode = 0x4342; // COMBINE
     } else {
         usage(argv[0]);
     }
@@ -352,13 +365,29 @@ int main(int argc, char *argv[]) {
     int rep_fd = open_pipe_client(rep_path, O_RDONLY);
 
     send_request(req_fd, opcode, id);
-    if(opcode ==0x4352){
+    if(opcode == 0x4352){
         send_create(req_fd, &opt);
+    } else if(opcode == 0x4342){
+        //le timing
+        uint64_t min_be = htobe64(opt.timing.minutes);
+        write_all(req_fd, &min_be, 8);
+        uint32_t hrs_be = htobe32(opt.timing.hours);
+        write_all(req_fd, &hrs_be, 4);
+        write_all(req_fd, &opt.timing.daysofweek, 1);
+        //le nb de tasks
+        uint32_t n_be = htobe32(opt.combine_argc);
+        write_all(req_fd, &n_be, 4);
+        //les task ids
+        for(int i=0; i<opt.combine_argc; i++){
+            uint64_t tid_be = htobe64(opt.combine_taskids[i]);
+            write_all(req_fd, &tid_be, 8);
+        }
     }
     receive_reply(rep_fd, opcode);
 
     close(req_fd);
     close(rep_fd);
     free(opt.pipes_dir);
+    if(opt.combine_taskids) free(opt.combine_taskids);
     return 0;
 }
