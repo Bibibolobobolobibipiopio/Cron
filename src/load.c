@@ -18,7 +18,6 @@
 /// @brief Nombre maximum de tâches que le système peut gérer. (1024)
 #define MAX_TASKS 1024
 
-
 /** @brief Tableau stockant toutes les tâches chargées. Limité par #MAX_TASKS. */
 task_type tasks[MAX_TASKS];
 /** @brief Compteur du nombre de tâches actuellement chargées dans le tableau #tasks. */

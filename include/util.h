@@ -20,10 +20,4 @@ void add_task(const task_type *t);
 void print_timing_value(uint64_t map, int max_val);
 void read_print_cmd(int fd, uint16_t type, uint32_t count);
 
-// tasks_list *create_tasks_list(void);
-// void free_tasks_list(tasks_list *list);
-// task_type *add_tasks_list(tasks_list *list, task_type *task);
-//int rm_tasks_list(tasks_list *list, uint64_t task_id);
-
-
 #endif

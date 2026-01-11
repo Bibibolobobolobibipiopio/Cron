@@ -12,7 +12,6 @@ typedef struct {
     int terminate; //-q
     int create; //-c
     int remove; //-r
-
     int combine; //-s
 
     timing_type timing;

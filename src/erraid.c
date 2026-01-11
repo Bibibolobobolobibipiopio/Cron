@@ -11,7 +11,6 @@
 #include <pwd.h>
 #include <arpa/inet.h>
 
-
 #include "request.h"
 #include "util.h"
 #include "exec.h"
@@ -22,7 +21,7 @@ static char *run_dir = NULL; //répertoire d'exécution qui sert à construire l
 static char *pipes_dir = NULL;
 static int foreground = 0; // pour -F
 static communication_pipes *pipes = NULL;
-
+void create_dir(const char *path);
 
 static const char *get_user_name(void){
     const char *user = getenv("USER");
@@ -44,8 +43,6 @@ char *default_pipes_dir(const char *run_dir){
     snprintf(path, sizeof(path), "%s/pipes", run_dir);
     return path;
 }
-
-
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
@@ -175,11 +172,8 @@ int read_times_exitcodes(uint64_t task_id){
 		close(pipes->reply_fd);
 		pipes->reply_fd = -1;
     }
-
-
     free(times);
     free(exitcodes);
-
 
 	free(dates);
 	close(fd);
@@ -284,12 +278,6 @@ void list(void) {
         memcpy(buffer + pos, &id_be, 8);
         pos += 8;
 
-        // type
-      	// uint16_t type_be = htobe16(task->cmd.type);
-		// memcpy(buffer + pos, &type_be, 2);
-		// pos += 2;
-
-
         // minutes
         uint64_t minutes_be = htobe64(task->timing.minutes);
         memcpy(buffer + pos, &minutes_be, 8);
@@ -312,6 +300,7 @@ void list(void) {
     send_reply(pipes, 0x4f4b /*OK*/, buffer, pos);
     free(buffer);
 }
+
 void create(void){
 	//variables pour stocker les données lues en big endian dans le tube
 	uint64_t min_be;
@@ -367,8 +356,6 @@ void create(void){
     char msg[64];
     snprintf(msg, sizeof(msg), "%lu", new_id);
     send_reply_with_length(pipes, 0x4f4b, msg, strlen(msg)); //on envoie OK
-
-    printf("Tâche %lu créée\n", new_id);
 }
 
 void combine(void){
@@ -469,6 +456,7 @@ void combine(void){
 
 	free(taskids);
 }
+
 void free_command(command_type *cmd){
     if(cmd->type == 0x5349){ // simple
         if(cmd->argv){
@@ -521,8 +509,6 @@ void remove_task(uint64_t task_id){
 
     printf("Tâche %lu supprimée\n", task_id);
 }
-
-
 
 void times_exitcodes(uint64_t task_id){
 	printf("TIMES_EXITCODES\n");
@@ -684,7 +670,7 @@ int main(int argc, char *argv[]){
 		case 'P':
 			pipes_dir=strdup(optarg); 
 		default:
-			exit(FAILURE); 
+			exit(1); 
 		}
 	}
 
@@ -703,18 +689,12 @@ int main(int argc, char *argv[]){
     	exit(EXIT_FAILURE);
 	}
 
-
-	//char *pipes_dir = default_dir();
-	//printf("chemin pipes: %s\n", pipes_dir);
-	//initialiser la communication
-	//pipes = init_pipes("./pipes");
-	pipes = init_pipes(pipe_path);
+	pipes = init_pipes(pipes_dir);
 
 	if(!pipes){
 		fprintf(stderr, "Erreur init pipes\n");
 		exit(EXIT_FAILURE);
 	}
-
 
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
@@ -725,9 +705,6 @@ int main(int argc, char *argv[]){
 	}
 	printf("\n");
 
-	//list();
-
-	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
@@ -743,7 +720,6 @@ int main(int argc, char *argv[]){
                 pipes->reply_fd = -1;
             }
         }
-
 		
 		//pour chaque task chargée
 		for(size_t i=0; i<tasks_count; i++){
@@ -754,7 +730,6 @@ int main(int argc, char *argv[]){
 					uint16_t res = run_task(&tasks[i]);
 					_exit(res);
 				}
-				
 			}
 		}
 		cooldown();

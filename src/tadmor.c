@@ -18,7 +18,6 @@
 
 #define PATH_MAX 4096
 
-
 char *default_dir(){
     static char path[256];
     const char *user = getenv("USER");
@@ -32,7 +31,6 @@ char *default_dir(){
     return path;
 }
 
-// Ouvrir un pipe client
 static int open_pipe_client(const char *path, int flags) {
     int fd = open(path, flags);
     if (fd < 0) {
@@ -42,8 +40,6 @@ static int open_pipe_client(const char *path, int flags) {
     }
     return fd;
 }
-
-
 
 // Envoyer une requête
 static void send_request(int req_fd, uint16_t opcode, uint64_t task_id) {
@@ -92,7 +88,6 @@ static void send_create(int fd, options *opt){
     }
 }
 
-// Recevoir une réponse
 static void receive_reply(int rep_fd, uint16_t opcode) {
     uint16_t anstype;
     uint32_t len_be;
@@ -141,11 +136,13 @@ static void receive_reply(int rep_fd, uint16_t opcode) {
 
             char buf[64]; 
             strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm); 
-            // printf("%s %d\n", buf, exitcode); 
+
             int n =snprintf(NULL, 0, "%s %d\n", buf, exitcode); 
             char *out = malloc(n + 1); 
+
             snprintf(out, n + 1, "%s %d\n", buf, exitcode); 
             write(STDOUT_FILENO, out, n); 
+
             free(out);
         }
         return;
@@ -227,12 +224,10 @@ static void receive_reply(int rep_fd, uint16_t opcode) {
         exit(1); 
     }
     
-    //buffer[len] = '\0';
     fwrite(buffer, 1, len, stdout);
     free(buffer);
 }
 
-// Usage
 static void usage(const char *prog) {
     fprintf(stderr, "Usage:\n");
     fprintf(stderr, "  %s -l\n", prog);
@@ -323,7 +318,7 @@ options parse_args(int argc, char **argv){
 }
 
 int main(int argc, char *argv[]) {
-    setbuf(stdout, NULL); // Désactiver le buffer stdout pour éviter les désynchronisations printf/write
+    setbuf(stdout, NULL);
     options opt =parse_args(argc, argv);
 
     char *pipes_dir=opt.pipes_dir;
@@ -388,6 +383,7 @@ int main(int argc, char *argv[]) {
     close(req_fd);
     close(rep_fd);
     free(opt.pipes_dir);
+    
     if(opt.combine_taskids) free(opt.combine_taskids);
     return 0;
 }
