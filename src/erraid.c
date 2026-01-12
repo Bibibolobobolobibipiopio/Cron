@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <pwd.h>
-
+#include <arpa/inet.h>
 
 #include "request.h"
 #include "util.h"
@@ -18,21 +18,31 @@
 #include <communication.h>
 
 static char *run_dir = NULL; //répertoire d'exécution qui sert à construire le chemin des tubes
+static char *pipes_dir = NULL;
+static int foreground = 0; // pour -F
 static communication_pipes *pipes = NULL;
+void create_dir(const char *path);
 
-char *default_dir(){
-    static char path[256];
+static const char *get_user_name(void){
     const char *user = getenv("USER");
-    
-    if(user == NULL){
-        struct passwd *pw = getpwuid(getuid());
-        user =pw->pw_name;
-    }
-    
-    snprintf(path, sizeof(path), "/tmp/%s/erraid/pipes", user);
+    if(user){
+		return user;
+	}
+    struct passwd *pw = getpwuid(getuid());
+    return pw ? pw->pw_name : "unknown";
+}
+
+char *default_run_dir(void){
+    static char path[256];
+    snprintf(path, sizeof(path), "/tmp/%s/erraid", get_user_name());
     return path;
 }
 
+char *default_pipes_dir(const char *run_dir){
+    static char path[256];
+    snprintf(path, sizeof(path), "%s/pipes", run_dir);
+    return path;
+}
 
 //fonction pour lire le fichier timing
 int read_timing(uint64_t task_id){
@@ -79,6 +89,7 @@ int read_timing(uint64_t task_id){
 int read_times_exitcodes(uint64_t task_id){
 	char path[100];
 	int fd; //descripteur pour le fichier times-exitcodes
+
 	sprintf(path, "tasks/%lu/times-exitcodes",task_id);
 
 	fd = open(path,O_RDONLY);
@@ -106,13 +117,23 @@ int read_times_exitcodes(uint64_t task_id){
 		close(fd);
 		return -1;
 	}
-    char *dates=malloc(count*64);
+    char *dates=malloc(count*10);
+	if (!dates) { perror("malloc"); close(fd); return -1; }
+	memset(dates, 0, count*10);
+
+
 	int pos_dates=0;
+
 	if(!dates){
 		perror("malloc date");
 		close(fd);
 		return -1;
 	}
+	// Tableaux pour stocker temps et exitcodes
+    int64_t *times = malloc(count * sizeof(int64_t));
+    uint16_t *exitcodes = malloc(count * sizeof(uint16_t));
+    if (!times || !exitcodes) { perror("malloc"); close(fd); return -1; }
+
 	//lecture chaque exécution
 	for(int i =0; i<count; i++){
 		int64_t time_bigendian; //lire le champ TIME
@@ -130,35 +151,33 @@ int read_times_exitcodes(uint64_t task_id){
 			free(dates);
 			return -1;
 		}
-
+		times[i] = be64toh(time_bigendian);
+        exitcodes[i] = be16toh(exitcode_bigendian);
 		//conversions
-		int64_t time = be64toh(time_bigendian);
 		uint16_t exitcode = be16toh(exitcode_bigendian);
+		exitcode_bigendian = htobe16(exitcode);
 
-		//conversion en date lisible
-        if(time>0){
-            char* date =ctime((time_t*)&time);
-            if(date){
-				size_t len= strlen(date);
-            	if(len > 0 && date[len-1] == '\n') date[len-1] = '\0';
+		int64_t time = be64toh(time_bigendian);
+		time_bigendian = htobe64(time); 
+		memcpy(dates+i*10,&time_bigendian,8);
+		memcpy(dates + i*10 + 8, &exitcode_bigendian, 2);
 
-                // Construire la ligne à envoyer
-               pos_dates += snprintf(dates+pos_dates, count*64 - pos_dates, "date : %s | %s\n", date, exitcode==0xFFFF ? "erreur" : "sortie");
-            }
-        }
-
-		if(exitcode == 0xFFFF){
-			printf("erreur\n");
-		}else{
-			printf("sortie\n");
-		}
 	}
-	if(pipes){
-	    send_reply(pipes, 0x4f4b /*OK*/, dates, pos_dates);
+	if(pipes && pipes->reply_fd >= 0){
+		uint32_t count_be = htobe32(count);
+
+		write_all(pipes->reply_fd, "OK", 2);
+		write_all(pipes->reply_fd, &count_be, 4);
+		write_all(pipes->reply_fd, dates, count*10);
+		close(pipes->reply_fd);
+		pipes->reply_fd = -1;
     }
+    free(times);
+    free(exitcodes);
+
 	free(dates);
 	close(fd);
-
+	
 	return 0;
 }
 
@@ -181,215 +200,314 @@ int read_text_file(const char *path, char *buf, size_t size){
 	return 0;
 }
 
-void list(void){
-	DIR *dirp;
-	struct dirent *entry; //stocker entrées du répertoire
-	char **tab_id = NULL; //tab pour les noms des réportoires
-	size_t count = 0; //nb d'id dans le répertoire
-
-	dirp = opendir("tasks");
-
-	if(dirp == NULL){
-		const char *err="impossiblme d'ouvrir tasks";
-		perror("opendir");
-		send_reply(pipes,0x4552 /*ER*/,(void*)err, strlen(err));
-		return;
-	}
-
-	//parcours de tasks
-	while ((entry=readdir(dirp))){
-    	if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0){
-    		continue;
-    	}
-
-    	if(is_number(entry->d_name)){ //vérifie si le nom est un nombre
-    		char **tmp = realloc(tab_id,sizeof(char*) * (count+1)); //ajout de l'id au tab
-    		if(!tmp){
-    			perror("realloc");
-				//on libère l'espace
-				for(size_t j=0;j<count;j++) free(tab_id[j]);
-				free(tab_id);
-    			closedir(dirp);
-    			return;
-    		}
-			tab_id = tmp;
-    		tab_id[count] = strdup(entry->d_name); //copie du nom de l'id dans le tab
-
-    		count++;
-    	}
+size_t calculate_command_size(command_type *cmd) {
+    size_t size = 2 + 4; // type_be + argc_be
+    if (cmd->type == 0x5349) {
+        for (uint32_t i = 0; i < cmd->argc; i++) {
+            if (cmd->argv && cmd->argv[i]) {
+                size += 4 + strlen(cmd->argv[i]);
+            }
+        }
+    } else if (cmd->type == 0x5351) {
+        for (uint32_t i = 0; i < cmd->argc; i++) {
+            size += calculate_command_size(&cmd->sous_commandes[i]);
+        }
     }
-    closedir(dirp);
+    return size;
+}
 
-    if(count ==0){
-		send_reply(pipes, 0x4f4b /*OK*/, NULL, 0);
-    	return;
+void append_command(char *buffer, size_t *pos, command_type *cmd) {
+    uint16_t type_be = htobe16(cmd->type);
+    memcpy(buffer + *pos, &type_be, 2);
+    *pos += 2;
+
+    uint32_t argc_be = htobe32(cmd->argc);
+    memcpy(buffer + *pos, &argc_be, 4);
+    *pos += 4;
+
+    if (cmd->type == 0x5349) { // simple
+        for (uint32_t i = 0; i < cmd->argc; i++) {
+            if (cmd->argv && cmd->argv[i]) {
+                uint32_t len_be = htobe32(strlen(cmd->argv[i]));
+                memcpy(buffer + *pos, &len_be, 4);
+                *pos += 4;
+                memcpy(buffer + *pos, cmd->argv[i], strlen(cmd->argv[i]));
+                *pos += strlen(cmd->argv[i]);
+            }
+        }
+    } else if (cmd->type == 0x5351) { // sequence
+        for (uint32_t i = 0; i < cmd->argc; i++) {
+            append_command(buffer, pos, &cmd->sous_commandes[i]);
+        }
+    }
+}
+
+void list(void) {
+    if (tasks_count == 0) {
+        send_reply(pipes, 0x4f4b /*OK*/, NULL, 0);
+        return;
     }
 
-	//trier les id
-    qsort(tab_id,count,sizeof(char*), comparer_string);
+    // Calculer la taille totale du buffer
+    size_t total_size = 4; // num_tasks_be
+    for (size_t i = 0; i < tasks_count; i++) {
+        task_type *task = &tasks[i];
+        total_size += 8 + 8 + 4 + 1; // id_be, type_be, minutes_be, hours_be, daysofweek
+        total_size += calculate_command_size(&task->cmd);
+    }
 
-	size_t bufsize = 4096 ; //4096 car taille max d'un message dans un tube 
-	char *buffer = malloc(bufsize);
-	if(buffer == NULL){
-		perror("malloc buffer list");
-		//libération de tab_id
-		for(size_t j=0;j<count;j++){
-			free(tab_id[j]);
-		}
-		free(tab_id);
-		return;
-	}
-	size_t pos = 0;
+    // Allouer le buffer
+    char *buffer = malloc(total_size);
+    if (!buffer) {
+        perror("malloc buffer list");
+        return;
+    }
+    size_t pos = 0;
 
-	//pour chaque id on lit les fichiers minute, hour, day et on construit la chaîne à envoyer
-    for(size_t i = 0;i<count; i++){
-    	char path[256]; //pour stocker le chemin des fichiers
-		snprintf(path,sizeof(path), "tasks/%s",tab_id[i]);
+    // num_tasks
+    uint32_t num_tasks_be = htobe32(tasks_count);
+    memcpy(buffer + pos, &num_tasks_be, 4);
+    pos += 4;
 
-		char minute[64]; 
-		char hour[64];
-		char day[64];
+    // Pour chaque tâche
+    for (size_t i = tasks_count; i > 0; i--) {
+        task_type *task = &tasks[i - 1];
 
-		char pmin[256];
-		char phour[256];
-		char pday[256];
-		
-		//chemins vers les fichiers minute, hour, day
-		snprintf(pmin, sizeof(pmin), "tasks/%s/minute", path);
-		snprintf(phour, sizeof(phour), "tasks/%s/hour", path);
-		snprintf(pday, sizeof(pday), "tasks/%s/day", path);
+        // id
+        uint64_t id_be = htobe64(task->id);
+        memcpy(buffer + pos, &id_be, 8);
+        pos += 8;
 
-		//lecture des fichier
-		if(read_text_file(pmin, minute, sizeof(minute)) < 0) continue ; 
-		if(read_text_file(phour, hour, sizeof(hour)) < 0) continue ;
-		if(read_text_file(pday, day, sizeof(day)) < 0) continue ;
+        // minutes
+        uint64_t minutes_be = htobe64(task->timing.minutes);
+        memcpy(buffer + pos, &minutes_be, 8);
+        pos += 8;
 
-		//lecture du type de la tâche
-		uint16_t type;
-		char type_path[256];
-		snprintf(type_path, sizeof(type_path), "tasks/%s/type", path);
+        // hours
+        uint32_t hours_be = htobe32(task->timing.hours);
+        memcpy(buffer + pos, &hours_be, 4);
+        pos += 4;
 
-    	/*if(read_uint16_be(path, &type)==0){
-    		char *str;
-	    	switch(type){
-	    		case 0x5349:
-	    			str = "simple";
-	    			break;
-	    		case 0x5351:
-	    			str= "sequence";
-	    			break;
-	    		default:
-	    			str="mystere";
-	    			break;
-	    	}
-				 int needed = snprintf(NULL, 0, "%s %s\n", tab_id[i], str);
-				if (pos + needed + 1 > bufsize) {
-					bufsize *= 2;
-					buffer = realloc(buffer, bufsize);
-				}
-				pos += snprintf(buffer + pos, bufsize - pos, "%s %s\n", tab_id[i], str);
-	    		//printf("%s %s\n", tab_id[i],str);
-    		}
+        // daysofweek
+        memcpy(buffer + pos, &task->timing.daysofweek, 1);
+        pos += 1;
 
-    		free(tab_id[i]);
-   		} */
+        // Command data
+        append_command(buffer, &pos, &task->cmd);
+    }
 
-		if(read_uint16_be(type_path, &type) !=0) continue; //si erreur lecture type on passe à l'id suivant
-		
-		char cmd[1024] = {0}; //pour stocker la commande
-
-		//Pour les taches simples (SI) 
-		if(type == 0x5349){ 
-			char cmd_path[256];
-			snprintf(cmd_path, sizeof(cmd_path), "%s/cmd", path);
-
-			if(read_text_file(cmd_path, cmd, sizeof(cmd)) < 0){
-				strcpy(cmd, "??"); 
-			}
-		}
-
-		//Pour les taches de séquence (SQ)
-		else if(type == 0x5351){
-			int idx =0; //index pour les commandes de la séquence
-			int first_cmd = 1 ; 
-
-			while(1){
-				char seq_cmd_path[256]; //chemin vers la cmd de la séquence
-				char seq_cmd[256]; //pour stocker la commande lue
-				
-				snprintf(seq_cmd_path, sizeof(seq_cmd_path), "%s/seq_cmd_%d", path, idx);
-				
-				if(read_text_file(seq_cmd_path, seq_cmd, sizeof(seq_cmd)) < 0) break; 
-
-				//on ajoute successivement les commandes de la séquence
-				if(!first_cmd){
-					strcat(cmd, " ; ");
-				}
-
-				strcat(cmd,"( ");
-				strcat(cmd, seq_cmd);
-				strcat(cmd, " )");
-
-				first_cmd = 0; 
-				idx++; 
-			}
-
-			if(cmd[0] == '\0'){ //aucune commande lue
-				strcpy(cmd, "??");
-			}
-		}else{
-			strcpy(cmd, "??"); //type inconnu
-		}
-		
-		//la ligne que l'on va envoyer
-		int res = snprintf(NULL, 0, "%s: %s  %s  %s %s\n", tab_id[i],minute,hour,day,cmd);
-		if(pos + res + 1 > bufsize){
-			bufsize *=2;
-			buffer = realloc(buffer, bufsize);
-		}
-
-		pos += snprintf(buffer + pos, bufsize - pos, "%s: %s  %s  %s %s\n", tab_id[i],minute,hour,day,cmd);
-		free(tab_id[i]);
-	}
-	free(tab_id);
-	buffer[pos] = '\0';
-	send_reply(pipes, 0x4f4b /*OK*/, buffer, (size_t)pos);
-	free(buffer);
-
-
-    	/*if(tab_id){
-    		free(tab_id);
-    	}
-	
-		if(pipes){
-			if (pos == 0) {
-				const char *msg = "pb client\n";
-				send_reply(pipes, 0x4f4b, (void*)msg, strlen(msg));
-			} else {
-				buffer[pos] = '\0';
-				//fprintf(stderr, "[daemon] Envoi LIST (%zu bytes)\n", pos);
-				send_reply(pipes, 0x4f4b, buffer, (size_t)pos);
-			}
-    		free(buffer);
-		
-		}else{
-    		const char *err="Problème de pipe";
-			if(pipes) send_reply(pipes,0x4552,(void*)err, strlen(err));
-		}*/
-	
+    // Envoyer
+    send_reply(pipes, 0x4f4b /*OK*/, buffer, pos);
+    free(buffer);
 }
 
 void create(void){
-	printf("CREATE\n");
+	//variables pour stocker les données lues en big endian dans le tube
+	uint64_t min_be;
+    uint32_t hrs_be;
+    uint8_t days;
+    uint16_t type_be;
+    uint32_t argc_be; 
+    
+    //on lit les parametres envoyés par le client
+    if(read_all(pipes->request_fd, &min_be, 8)!=8) return;
+    if(read_all(pipes->request_fd, &hrs_be, 4)!=4) return;
+    if(read_all(pipes->request_fd, &days, 1)!=1) return;
+    if(read_all(pipes->request_fd, &type_be, 2)!=2) return;
+    if(read_all(pipes->request_fd, &argc_be, 4)!=4) return;
+
+    uint32_t argc = be32toh(argc_be);
+    char **argv = malloc(sizeof(char*)*argc);
+    
+    for(uint32_t i=0; i<argc; i++){
+        uint32_t len_be; //pour stocker la taille de l'argument lu
+        if(read_all(pipes->request_fd, &len_be, 4) != 4) return;
+        uint32_t len=be32toh(len_be);
+        
+		//on alloue la mémoire puis on lit l'arg
+        argv[i]=malloc(len+1); 
+        if(read_all(pipes->request_fd, argv[i], len)!=len) return;
+        argv[i][len]='\0';
+    }
+
+    //on trouve un indice libre
+    uint64_t new_id = 0;
+    for(size_t i=0; i<tasks_count; i++){
+        if(tasks[i].id >= new_id){
+			new_id = tasks[i].id+1;
+		}
+    }
+
+    //on initialise tous les champs de la tahce
+    task_type t;
+    t.id = new_id;
+    t.timing.minutes = be64toh(min_be);
+    t.timing.hours = be32toh(hrs_be);
+    t.timing.daysofweek = days;
+    t.cmd.type = be16toh(type_be);
+    t.cmd.argc = argc;
+    t.cmd.argv = argv;
+    t.cmd.sous_commandes = NULL;
+    t.times_exitcodes_path = NULL;
+
+    add_task(&t); //on l'ajoute au tableau tasks
+
+    //la reponse au client
+    char msg[64];
+    snprintf(msg, sizeof(msg), "%lu", new_id);
+    send_reply_with_length(pipes, 0x4f4b, msg, strlen(msg)); //on envoie OK
 }
 
 void combine(void){
-	printf("COMBINE\n");
+	// on lit timing
+	uint64_t min_be;
+	uint32_t hrs_be;
+	uint8_t days;
+	if(read_all(pipes->request_fd, &min_be, 8)!=8){
+		fprintf(stderr, "lecture minutes combine\n");
+		return;
+	}
+	if(read_all(pipes->request_fd, &hrs_be, 4)!=4) {
+		fprintf(stderr, "lecture heures combine\n");
+		return;
+	}
+	if(read_all(pipes->request_fd, &days, 1)!=1) {
+		fprintf(stderr, "lecture jours combine\n");
+		return;
+	}
+
+	//on lit le nombre de tâches
+	uint32_t n_be;
+	if(read_all(pipes->request_fd, &n_be, 4)!=4) {
+		fprintf(stderr, "lecture nombre de tâches combine\n");
+		return;
+	}
+	uint32_t n = be32toh(n_be);
+	if(n == 0) {
+		fprintf(stderr, "aucun ID combine\n");
+		return;
+	}
+
+	//on lit les id des tâches
+	uint64_t *taskids = malloc(sizeof(uint64_t)*n);
+	if(!taskids) {
+		fprintf(stderr, "malloc taskids combine\n");
+		return;
+	}
+	for(uint32_t i=0; i<n; i++){
+		uint64_t tid_be;
+		if(read_all(pipes->request_fd, &tid_be, 8)!=8) {
+			fprintf(stderr, "lecture taskid combine %u\n", i);
+			free(taskids);
+			return;
+		}
+		taskids[i] = be64toh(tid_be);
+	}
+
+	//tab sous-commandes
+	command_type *subs = malloc(sizeof(command_type)*n);
+	if(!subs) {
+		fprintf(stderr, "malloc sous commandes combien\n");
+		free(taskids);
+		return;
+	}
+	for(uint32_t i=0; i<n; i++){
+		size_t found = 0;
+		for(found=0; found<tasks_count; found++){
+			if(tasks[found].id == taskids[i]) break;
+		}
+		if(found == tasks_count){
+			fprintf(stderr, "id introuvable combine\n", taskids[i]);
+			free(taskids);
+			free(subs);
+			return;
+		}
+		subs[i] = tasks[found].cmd;
+	}
+	//creer nouvelle commande sequentielle
+	command_type cmd;
+	cmd.type = 0x5351; //TYPE_SQ
+	cmd.argc = n;
+	cmd.sous_commandes = subs;
+	cmd.argv = NULL;
+	//trouver id disponible
+	uint64_t new_id = 0;
+	for(size_t i=0; i<tasks_count; i++){
+		if(tasks[i].id >= new_id){
+			new_id = tasks[i].id+1;
+		}
+	}
+	//initialiser les champs de la task
+	task_type t;
+	t.id = new_id;
+	t.timing.minutes = be64toh(min_be);
+	t.timing.hours = be32toh(hrs_be);
+	t.timing.daysofweek = days;
+	t.cmd = cmd;
+	t.times_exitcodes_path = NULL;
+
+	add_task(&t);
+
+	char msg[64];
+	snprintf(msg, sizeof(msg), "%lu", new_id);
+	send_reply_with_length(pipes, 0x4f4b, msg, strlen(msg));
+
+	printf("Tâche séquentielle %lu créée\n", new_id);
+
+	free(taskids);
+}
+
+void free_command(command_type *cmd){
+    if(cmd->type == 0x5349){ // simple
+        if(cmd->argv){
+            for(uint32_t i = 0; i < cmd->argc; i++) free(cmd->argv[i]);
+            free(cmd->argv);
+        }
+    } else if(cmd->type == 0x5351){ // sequence
+        for(uint32_t i = 0; i < cmd->argc; i++){
+            free_command(&cmd->sous_commandes[i]);
+        }
+        free(cmd->sous_commandes);
+    }
 }
 
 void remove_task(uint64_t task_id){
-	//printf("Suppression de la tâche\n", task_id);
-	printf("REMOVE_TASK\n");
+    size_t i;
+    int found = 0;
+
+    for(i = 0; i < tasks_count; i++){
+        if(tasks[i].id == task_id){
+            found = 1;
+            break;
+        }
+    }
+
+    if(!found){
+        uint16_t anstype = htobe16(0x4552); // ER
+        uint16_t errcode = htobe16(0x4e46); // NF
+        write_all(pipes->reply_fd, &anstype, sizeof(anstype));
+        write_all(pipes->reply_fd, &errcode, sizeof(errcode));
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+        return;
+    }
+
+    // libération mémoire récursive
+    free_command(&tasks[i].cmd);
+
+    // Supprimer la tâche du tableau
+    if(i != tasks_count - 1){
+        memmove(&tasks[i], &tasks[i+1], (tasks_count - i - 1) * sizeof(task_type));
+    }
+    tasks_count--;
+
+    // réponse OK
+    uint16_t anstype = htobe16(0x4f4b); // OK
+    write_all(pipes->reply_fd, &anstype, sizeof(anstype));
+    close(pipes->reply_fd);
+    pipes->reply_fd = -1;
+
+    printf("Tâche %lu supprimée\n", task_id);
 }
 
 void times_exitcodes(uint64_t task_id){
@@ -411,7 +529,7 @@ void print_stdout(uint64_t task_id){
     }
 
 	//Lire la taille du fichier
-	off_t size = lseek(fd,0,SEEK_END);
+	size_t size = lseek(fd,0,SEEK_END);
 	lseek(fd,0,SEEK_SET);//on remet le curseur au début du fichier
 
 	if(size == 0){
@@ -431,8 +549,9 @@ void print_stdout(uint64_t task_id){
 	}
 
 	read(fd, buffer, size); 
-	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
-	send_reply(pipes, 0x4F4B /*OK*/, buffer, size);
+	uint32_t len_be = htobe32(size); //pour ajoueter un caractère de fin de chaîne 
+	send_reply_with_length(pipes, 0x4F4B, buffer, size);
+
 	free(buffer); 
 	close(fd); 
 
@@ -467,7 +586,7 @@ void print_stderr(uint64_t task_id){
 	char *buffer = malloc(size + 1);
 	if(buffer == NULL){
 		const char *err="Erreur d'allocation mémoire\n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
+		send_reply_with_length(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		close(fd);
 		return; 
 	}
@@ -475,13 +594,13 @@ void print_stderr(uint64_t task_id){
 	size_t n=read(fd, buffer, size);
 	if(n == 0){
 		const char *err="Erreur de lecture du file\n";
-		send_reply(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
+		send_reply_with_length(pipes, 0x4552 /*ER*/, (void*)err, strlen(err));
 		free(buffer);
 		close(fd);
 		return; 
 	}
 	buffer[size] = '\0'; //pour ajoueter un caractère de fin de chaîne 
-	send_reply(pipes, 0x4F4B /*OK*/, buffer, size);//on affiche le contenu du fichier
+	send_reply_with_length(pipes, 0x4F4B /*OK*/, buffer, size);//on affiche le contenu du fichier
 	free(buffer); 
 	close(fd);
 
@@ -530,51 +649,77 @@ void execute(uint16_t opcode, uint64_t task_id){
 				}
 				break;
 		}
+
+    //si handler a pas fermé request-pipes on ferme pour pas bloquer le client
+    if(pipes && pipes->reply_fd != -1){
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
+    }
 }
 
 int main(int argc, char *argv[]){
 	int opt; 
-	while((opt = getopt(argc, argv, "r:")) != -1){  
-		if(opt == 'r'){ //r : répertoire d'exécution
-			run_dir = strdup(optarg);
+	while((opt = getopt(argc, argv,"FR:P:")) != -1){  
+		switch(opt){
+		case 'F':
+			foreground=1;
+			break;
+		case 'R':
+			run_dir=strdup(optarg);
+			break;
+		case 'P':
+			pipes_dir=strdup(optarg); 
+		default:
+			exit(1); 
 		}
 	}
-	//char *pipes_dir = default_dir();
-	//printf("chemin pipes: %s\n", pipes_dir);
-	//initialiser la communication
-	//pipes = init_pipes("./pipes");
-	char pipe_path[256];
-	if(run_dir){
-		snprintf(pipe_path, sizeof(pipe_path), "%s/pipes", run_dir);
-	}else{
-		snprintf(pipe_path, sizeof(pipe_path), "%s", default_dir());
+
+	if(!run_dir){
+    	run_dir = strdup(default_run_dir());
 	}
 
-	pipes = init_pipes(pipe_path);
+	if(!pipes_dir){
+    	pipes_dir = strdup(default_pipes_dir(run_dir));
+	}
+
+	//créer le répertoire run_dir si besoin (mkdir -p)
+	create_dir(run_dir);     
+	if(chdir(run_dir) < 0){
+   		perror("chdir(run_dir)");
+    	exit(EXIT_FAILURE);
+	}
+
+	pipes = init_pipes(pipes_dir);
 
 	if(!pipes){
 		fprintf(stderr, "Erreur init pipes\n");
 		exit(EXIT_FAILURE);
 	}
 
-
 	//chargement toutes les taches de l'arborescence
 	load_all_tasks(); //ça récupère tasks[] et nb_tasks
 	printf("tâches chargées : %zu\n", tasks_count);
+	printf("ID tâches chargées : ");
+	for(size_t i=0; i<tasks_count; i++){
+		printf("%lu ", tasks[i].id);
+	}
+	printf("\n");
 
-	//list();
-
-	printf("DÉMON LANCÉ\n");
 	while(1){ //le démon ne s'arrête jamais sauf si on lui demande	
 		time_t now = time(NULL);
 		struct tm *current = localtime(&now);
 		request_t request;
 		int r = read_request(pipes, &request); //lecture requête depuis le tube de requêtes
-
 		if(r == 1){
 			execute(request.opcode, request.task_id); //exécution de la requête
 		}
-
+        else if(r == -1){
+            //si erreur de leture on ferme le tube
+            if(pipes->reply_fd != -1){
+                close(pipes->reply_fd);
+                pipes->reply_fd = -1;
+            }
+        }
 		
 		//pour chaque task chargée
 		for(size_t i=0; i<tasks_count; i++){
@@ -585,7 +730,6 @@ int main(int argc, char *argv[]){
 					uint16_t res = run_task(&tasks[i]);
 					_exit(res);
 				}
-				
 			}
 		}
 		cooldown();

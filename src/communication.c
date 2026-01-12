@@ -8,7 +8,6 @@
 #include <errno.h>
 #include <inttypes.h>
 
-
 #include <communication.h>
 #include <request.h>
 #include <util.h>
@@ -68,7 +67,7 @@ int open_pipe(const char *path, int flags){
 
 //creation repo + tubes + ouverture tubes
 communication_pipes *init_pipes(char *pipes_dir){    
-    communication_pipes *p = malloc(sizeof(*p));
+    communication_pipes *p = malloc(sizeof(*p) * strlen(pipes_dir +1 ));
     if (p==NULL){
         perror("malloc");
         return NULL;
@@ -167,11 +166,6 @@ int read_request(communication_pipes *pipes, request_t *request){
     uint16_t opcode_be ; 
 
     ssize_t r = read_all(pipes->request_fd, &opcode_be, sizeof(opcode_be)); 
-    printf("[debug] r=%zd, opcode_be=0x%04x\n", r, opcode_be);
-
-    // if(r == 0){ //le client a fermé le pipe
-    //     return 0 ; 
-    // }
 
     if(r < 0){
         if(errno == EAGAIN || errno == EWOULDBLOCK){
@@ -181,7 +175,6 @@ int read_request(communication_pipes *pipes, request_t *request){
             return -1; 
         }
     }
-        
 
     if(r != sizeof(opcode_be)){
         fprintf (stderr, "erreur : lecture incomplète de l'opcode\n");
@@ -209,10 +202,7 @@ int read_request(communication_pipes *pipes, request_t *request){
             fprintf (stderr, "erreur : lecture incomplète du task_id\n");
             return -1; 
         }
-
-        //conversion en little-endian
         request->task_id = be64toh(task_id_be);
-        //fprintf(stderr, "[daemon] opcode=0x%04x task_id=%" PRIu64 "\n", request->opcode, request->task_id);
     }
     return 1 ; //lecture réussie
 }
@@ -226,6 +216,10 @@ ssize_t read_all(int fd, void *buf, size_t len){
         ssize_t w = read(fd, p, left);
         if(w<0){
             if(errno == EINTR) continue; //si on est interrompu par un signal
+            if(errno == EAGAIN || errno == EWOULDBLOCK){
+                usleep(1000); //on attend 1ms au leu d'echouer direct
+                continue;
+            }
             return -1;
         }
         if(w==0) break; //fin de fichier
@@ -259,24 +253,21 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
     
     //convertir anstype en big-endian
     uint16_t anstype_be = htobe16(anstype);
-    uint32_t len_be= htobe32((uint32_t)data_len);
 
     //envoyer anstype
     ssize_t w = write_all (pipes->reply_fd, &anstype_be, sizeof(anstype_be)); 
-    ssize_t l = write_all (pipes->reply_fd, &len_be, sizeof(len_be)); 
     
     if(w < 0){
         perror("erreur lors de l'écriture de l'anstype\n");
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
         return -1;
     }
     
     if((size_t)w != sizeof(anstype_be)){
         fprintf (stderr, "erreur : écriture incomplète de l'anstype\n");
-        return -1;
-    }
-
-    if((size_t)l !=sizeof(len_be)){
-        fprintf (stderr, "erreur : écriture incomplète de la longueur\n");
+        close(pipes->reply_fd);
+        pipes->reply_fd = -1;
         return -1;
     }
 
@@ -286,6 +277,8 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
         
         if(w2 < 0){
             perror("erreur lors de l'écriture des données\n");
+            close(pipes->reply_fd);
+            pipes->reply_fd = -1;
             return -1;
         }
     }
@@ -293,6 +286,22 @@ int send_reply(communication_pipes *pipes, uint16_t anstype, void *data, size_t 
     close(pipes->reply_fd); //fermer le descripteur pour forcer l'envoi quand le client a fini de lire
     pipes->reply_fd = -1; // -1 = on marque comme fermé
 
-    
     return 0; //envoi réussi
+}
+
+void send_reply_with_length(communication_pipes *pipes, uint16_t anstype, void *data, size_t data_len) {
+    if(!pipes) return;
+
+    uint16_t anstype_be = htobe16(anstype);
+    write_all(pipes->reply_fd, &anstype_be, 2);
+
+    uint32_t len_be = htobe32(data_len);
+    write_all(pipes->reply_fd, &len_be, 4);
+
+    if(data && data_len > 0){
+        write_all(pipes->reply_fd, data, data_len);
+    }
+    
+    close(pipes->reply_fd);
+    pipes->reply_fd = -1;
 }
